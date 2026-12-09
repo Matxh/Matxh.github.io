@@ -1,0 +1,736 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cutting Room</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#1B1630">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Cutting Room">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800&family=DM+Mono:wght@400;500&family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: a film slate on top, four numbered stations under it, one phone-width column. Timecodes in mono, labels in condensed slate caps. */
+:root{--paper:#F4F2F7;--card:#FFFFFF;--ink:#1B1630;--mute:#6A6480;--line:#DDD8E6;--tally:#D92D20;--fast:#B97A00;--cap:#0B7F7A;--ok:#1B7F45;--on-tally:#FFFFFF;
+--display:"Big Shoulders Display","Arial Narrow",Impact,sans-serif;--body:"Instrument Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"DM Mono",ui-monospace,Menlo,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--paper:#14111F;--card:#1E1A2D;--ink:#F1EEF8;--mute:#A49DBA;--line:#383150;--tally:#FF5A4D;--fast:#F5BE3B;--cap:#3CC9C2;--ok:#4CC27E;--on-tally:#1A0603}}
+:root[data-theme="dark"]{color-scheme:dark;--paper:#14111F;--card:#1E1A2D;--ink:#F1EEF8;--mute:#A49DBA;--line:#383150;--tally:#FF5A4D;--fast:#F5BE3B;--cap:#3CC9C2;--ok:#4CC27E;--on-tally:#1A0603}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--paper);color:var(--ink);font:400 16px/1.45 var(--body);-webkit-text-size-adjust:100%}
+.wrap{max-width:600px;margin:0 auto;padding:0 16px 56px;display:flex;flex-direction:column;gap:16px}
+h2{font:800 30px/1 var(--display);letter-spacing:.02em;text-transform:uppercase;margin:0;text-wrap:balance}
+h3{font:700 13px/1.2 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--mute);margin:0}
+p{margin:0}.mute{color:var(--mute);font-size:14px}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--cap);outline-offset:2px}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<style>
+.slate{background:var(--ink);color:var(--paper);border-radius:0 0 14px 14px;overflow:hidden;margin:0 -16px}
+.stripes{height:18px;background:repeating-linear-gradient(115deg,var(--paper) 0 22px,var(--ink) 22px 44px)}
+.slate-in{padding:14px 16px 16px;display:flex;flex-direction:column;gap:10px}
+.slate h1{font:800 44px/.9 var(--display);letter-spacing:.03em;text-transform:uppercase;margin:0}
+.reads{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:color-mix(in srgb,var(--paper) 30%,transparent);border:1px solid color-mix(in srgb,var(--paper) 30%,transparent);border-radius:8px;overflow:hidden}
+.reads div{background:var(--ink);padding:6px 10px;display:flex;flex-direction:column}
+.reads span{font:500 10px/1.4 var(--mono);letter-spacing:.1em;text-transform:uppercase;opacity:.65}
+.reads b{font:500 20px/1.2 var(--mono);font-variant-numeric:tabular-nums}
+</style>
+<header class="slate">
+<div class="stripes" aria-hidden="true"></div>
+<div class="slate-in">
+<h1>Cutting Room</h1>
+<div class="reads">
+<div><span>Clips</span><b id="rClips">0</b></div>
+<div><span>Raw</span><b id="rRaw">00:00</b></div>
+<div><span>Cut</span><b id="rCut">00:00</b></div>
+</div>
+</div>
+</header>
+
+<style>
+.tabs{position:sticky;top:0;z-index:5;background:var(--paper);display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:8px 0}
+.tabs a{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:8px 10px;border:1.5px solid var(--line);border-radius:10px;background:var(--card);text-decoration:none;color:var(--ink);font-weight:600;font-size:14px;min-width:0}
+.tabs a i{font:500 11px/1 var(--mono);font-style:normal;color:var(--mute)}
+.tabs a[aria-current="page"]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.tabs a[aria-current="page"] i{color:var(--tally)}
+.view{display:flex;flex-direction:column;gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:12px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:10px 16px;border-radius:10px;border:1.5px solid var(--ink);background:var(--card);color:var(--ink);font-weight:600;cursor:pointer;text-decoration:none;text-align:center}
+.btn.go{background:var(--tally);border-color:var(--tally);color:var(--on-tally)}
+.btn.big{min-height:64px;font:800 26px/1 var(--display);letter-spacing:.04em;text-transform:uppercase;width:100%}
+.btn.sm{min-height:38px;padding:6px 12px;font-size:14px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{min-height:40px;padding:6px 12px;border-radius:999px;border:1.5px solid var(--line);background:var(--card);cursor:pointer;font-weight:500;font-size:15px}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.field>label,.lab{font-weight:600;font-size:14px}
+input[type=text],input[type=date],input[type=time],textarea{width:100%;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--paper);font-size:16px}
+textarea{min-height:110px;resize:vertical}
+.tag{font:500 11px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;padding:4px 7px;border-radius:5px;border:1px solid var(--line);color:var(--mute);white-space:nowrap}
+.tag.ex{border-style:dashed}
+.note{font:500 13px/1.5 var(--mono);background:var(--paper);border:1.5px dashed var(--line);border-radius:10px;padding:10px 12px;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.steps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px}
+.steps li{padding-left:4px}
+.card a:not(.btn){color:var(--cap);font-weight:600}
+#botUI{gap:12px}
+#toast{position:fixed;left:16px;right:16px;bottom:16px;max-width:568px;margin:0 auto;background:var(--ink);color:var(--paper);padding:12px 14px;border-radius:10px;font-weight:500;z-index:20}
+</style>
+<nav class="tabs" aria-label="Steps">
+<a href="#footage"><i>01</i>Footage</a>
+<a href="#edit"><i>02</i>Edit</a>
+<a href="#captions"><i>03</i>Captions</a>
+<a href="#calendar"><i>04</i>Calendar</a>
+</nav>
+
+<!-- 01 FOOTAGE -->
+<style>
+.clip{display:grid;grid-template-columns:64px 1fr auto;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.clip:first-child{border-top:0;padding-top:0}
+.thumb{width:64px;height:64px;border-radius:8px;background:var(--line) center/cover;display:flex;align-items:flex-end;justify-content:flex-start;overflow:hidden}
+.thumb b{font:500 11px/1 var(--mono);background:var(--ink);color:var(--paper);padding:3px 5px;border-radius:0 6px 0 0}
+.clip .meta{min-width:0;display:flex;flex-direction:column;gap:4px}
+.clip .nm{font-weight:600;overflow-wrap:anywhere;font-size:15px}
+.clip canvas{width:100%;height:22px;display:block}
+.clip .acts{display:flex;flex-direction:column;gap:4px}
+.ic{width:36px;height:30px;border:1.5px solid var(--line);border-radius:8px;background:var(--card);cursor:pointer;font:500 14px/1 var(--mono)}
+</style>
+<section class="view" id="v-footage">
+<div class="card">
+<h2>Pick your footage</h2>
+<p>Choose videos and pictures from your phone. Raw is fine. You talk, pause, mess up, start over. The editor finds the good parts.</p>
+<label class="btn go big" for="pick">Add from your photos</label>
+<input class="vh" id="pick" type="file" accept="video/*,image/*" multiple>
+<p class="mute">Your phone will ask which photos and videos to share. Everything is edited on this phone. Nothing uploads.</p>
+</div>
+<div class="card">
+<div class="row" style="justify-content:space-between"><h3>Clips in this video</h3><span class="tag ex" id="exFoot">Example</span></div>
+<div id="clipList"></div>
+</div>
+<a class="btn" href="#edit">Next: edit it</a>
+</section>
+
+<!-- 02 EDIT -->
+<style>
+.monitor{background:#0b0912;border-radius:12px;display:flex;justify-content:center;position:relative;overflow:hidden}
+.monitor canvas{display:block;max-width:100%;max-height:440px;width:auto;height:auto}
+.tally{position:absolute;top:10px;left:10px;display:flex;align-items:center;gap:6px;font:500 11px/1 var(--mono);letter-spacing:.1em;color:#fff;background:rgba(0,0,0,.55);padding:6px 8px;border-radius:6px}
+.tally i{width:9px;height:9px;border-radius:50%;background:#777}
+.tally.live i{background:#ff3b30;animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:.25}}
+#status{font:500 13px/1.4 var(--mono);min-height:36px}
+.bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--tally)}
+.tl{display:grid;grid-template-columns:56px 1fr;gap:6px 8px;align-items:center;position:relative}
+.tl .tn{font:500 10px/1 var(--mono);letter-spacing:.08em;color:var(--mute);text-transform:uppercase}
+.trk{height:22px;display:flex;background:var(--paper);border-radius:4px;overflow:hidden;position:relative}
+.trk span{display:block;height:100%;min-width:1px;border-right:1px solid var(--card)}
+.p-talk{background:var(--tally)}.p-whole{background:var(--tally);opacity:.75}
+.p-fast{background:repeating-linear-gradient(115deg,var(--fast) 0 4px,transparent 4px 7px)}
+.p-quiet{background:var(--mute);opacity:.5}.p-photo{background:var(--cap)}
+.c-a{background:var(--ink)}.c-b{background:var(--mute)}.p-cap{background:var(--cap)}.p-gap{background:transparent;border:0!important}
+.p-step{background:var(--ink);width:3px;position:absolute;top:0}
+#head{position:absolute;top:0;bottom:0;width:2px;background:var(--ink);left:0;pointer-events:none}
+.key{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:13px;color:var(--mute)}
+.key i{display:inline-block;width:14px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.stats div{border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.stats span{display:block;font:500 10px/1.4 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+.stats b{font:500 18px/1.2 var(--mono);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--tally)}
+#result video{width:100%;max-height:420px;border-radius:10px;background:#000}
+#rv{position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none}
+</style>
+<section class="view" id="v-edit" hidden>
+<div class="card">
+<h2>Edit room</h2>
+<div class="monitor">
+<canvas id="cv" width="720" height="1280"></canvas>
+<div class="tally" id="tally"><i></i><span id="tallyT">STANDBY</span></div>
+</div>
+<div id="status" role="status">Add footage, then press Preview.</div>
+<div class="bar" aria-hidden="true"><i id="prog"></i></div>
+<div class="row">
+<button class="btn" id="bPrev" type="button">Preview</button>
+<button class="btn go" id="bMake" type="button">Make the video</button>
+<button class="btn" id="bStop" type="button" hidden>Stop</button>
+<button class="btn sm" id="bCover" type="button" hidden>Save this frame as cover</button>
+</div>
+<p class="mute" id="recNote">Making the video plays it through once, start to finish. Keep this screen open until it is done.</p>
+</div>
+
+<div class="card" id="result" hidden>
+<h3>Finished video</h3>
+<video id="outV" controls playsinline></video>
+<p class="mute" id="outInfo"></p>
+<div class="row"><button class="btn go" id="bSave" type="button">Save to phone</button><a class="btn" href="#captions">Next: captions</a></div>
+<p class="mute" id="saveMsg"></p>
+</div>
+
+<div class="card" id="botCard" hidden>
+<h3>Send it to your posting bot</h3>
+<p class="mute" id="botNone">Your Telegram posting bot can put this on YouTube for you. <a href="#calendar" data-goto="botSetup">Add its name on the Calendar page</a>.</p>
+<div class="field" id="botUI">
+<div class="seg" id="gBotDo"><button type="button" data-v="post">Post it on YouTube</button><button type="button" data-v="caps">Add captions from my voice</button></div>
+<div class="field" id="botPost">
+<label for="bTitle">Title</label><input id="bTitle" type="text" placeholder="Leave empty and the bot writes one">
+<span class="lab">When it goes live</span>
+<div class="seg" id="gBotWhen"><button type="button" data-v="auto">Bot's next free time</button><button type="button" data-v="pick">I pick the time</button></div>
+<div class="row" id="botPick"><div class="field" style="flex:1 1 140px"><label for="bDate">Day</label><input id="bDate" type="date"></div><div class="field" style="flex:1 1 110px"><label for="bTime">Time</label><input id="bTime" type="time" value="18:00"></div></div>
+</div>
+<div class="field" id="botCaps">
+<span class="lab">Made for</span>
+<div class="seg" id="gBotApp"><button type="button" data-v="tiktok">TikTok</button><button type="button" data-v="instagram">Instagram</button><button type="button" data-v="youtube">YouTube</button></div>
+</div>
+<span class="lab">Note for the bot</span>
+<pre class="note" id="botNote"></pre>
+<ol class="steps">
+<li>Save the video to your phone with the button above.</li>
+<li><a class="btn sm go" id="bOpenBot" href="#calendar" target="_blank" rel="noopener">Open your bot in Telegram</a></li>
+<li>Tap the paperclip, choose File and pick the video. The note should already be typed in. If it is not, paste it: <button class="btn sm" id="bCopyNote" type="button">Copy the note</button></li>
+<li>Send. The video and the note go in one message.</li>
+</ol>
+<p class="mute" id="botAfter"></p>
+</div>
+</div>
+
+<div class="card">
+<div class="row" style="justify-content:space-between"><h3>Timeline</h3><span class="tag ex" id="exTl">Example timeline</span></div>
+<div class="tl" id="tl">
+<span class="tn">Clip</span><div class="trk" id="tClip"></div>
+<span class="tn">Edit</span><div class="trk" id="tEdit"><div id="head"></div></div>
+<span class="tn">Words</span><div class="trk" id="tCap"></div>
+</div>
+<div class="key"><span><i class="p-talk"></i>Talking, kept</span><span><i class="p-fast"></i>Sped up</span><span><i class="p-quiet"></i>Quiet, kept</span><span><i class="p-photo"></i>Photo or caption</span></div>
+<div class="stats">
+<div><span>Pieces</span><b id="sPieces">0</b></div>
+<div><span>Removed</span><b id="sCut">00:00</b></div>
+<div><span>Length</span><b id="sLen">00:00</b></div>
+</div>
+</div>
+
+<div class="card">
+<h3>What kind of video</h3>
+<div class="seg" id="gStyle">
+<button type="button" data-v="talk">Talking</button><button type="button" data-v="tutorial">Tutorial</button>
+<button type="button" data-v="promo">Promo</button><button type="button" data-v="vlog">Vlog</button>
+</div>
+<h3>Which version</h3>
+<div class="seg" id="gFormat">
+<button type="button" data-v="short">Short, tall 9:16</button><button type="button" data-v="long">Long, wide 16:9</button>
+</div>
+<div id="shortBox" class="field"><span class="lab">Short length</span>
+<div class="seg" id="gLen"><button type="button" data-v="15">15s</button><button type="button" data-v="30">30s</button><button type="button" data-v="60">60s</button><button type="button" data-v="90">90s</button></div>
+<p class="mute">If the cut runs longer, the editor keeps the opening line and the strongest talking parts.</p>
+</div>
+<h3>Quiet parts</h3>
+<div class="seg" id="gQuiet"><button type="button" data-v="cut">Cut them out</button><button type="button" data-v="fast">Speed them up</button><button type="button" data-v="keep">Keep them</button></div>
+<div class="seg" id="gRate"><button type="button" data-v="2">2x</button><button type="button" data-v="3">3x</button><button type="button" data-v="4">4x</button></div>
+<div class="field"><label for="pause">Count it as a pause after <b id="pauseV">0.5</b> seconds of quiet</label>
+<input id="pause" type="range" min="0.2" max="2" step="0.1" value="0.5"></div>
+<h3>Picture</h3>
+<div class="seg" id="gFit"><button type="button" data-v="fill">Fill the frame</button><button type="button" data-v="fit">Show the whole picture</button></div>
+<h3>Sharpness</h3>
+<div class="seg" id="gQual"><button type="button" data-v="hi">Best, 1080p</button><button type="button" data-v="std">Smaller file, 720p</button></div>
+<p class="mute">Best makes a bigger file and works the phone harder. If the preview stutters, use the smaller one.</p>
+</div>
+</section>
+
+<!-- 03 CAPTIONS -->
+<section class="view" id="v-captions" hidden>
+<div class="card">
+<h2>Words on screen</h2>
+<div class="seg" id="gCap"><button type="button" data-v="bot">My bot listens</button><button type="button" data-v="type">I type them</button><button type="button" data-v="off">No captions</button></div>
+<div class="field" id="botCapBox">
+<p>Your posting bot listens to the finished video on the PC it runs on and writes the captions in time with your voice.</p>
+<p class="mute">Make the video on the Edit page. Under the finished video, choose Add captions from my voice and send it to the bot. It comes back with the captions on it.</p>
+<p class="mute" id="botCapNeed"><a href="#calendar" data-goto="botSetup">Add your bot's name on the Calendar page</a> first.</p>
+</div>
+<div class="field" id="typeBox"><label for="script">What you say in this <span id="capFor">Short</span></label>
+<textarea id="script" placeholder="# Step 1: Prep&#10;Start with clean, dry hair.&#10;# Step 2: Lay it down&#10;Press along the hairline and hold."></textarea>
+<p class="mute">Type it, paste it, or tap the microphone on your keyboard and say it. The editor splits it into caption cards and spreads them across the talking parts. A line that starts with # becomes a step title.</p>
+</div>
+<div class="row" id="capCounts"><span class="tag" id="capCount">0 caption cards</span><span class="tag" id="stepCount">0 step titles</span></div>
+<div class="seg" id="gPos"><button type="button" data-v="low">Captions low</button><button type="button" data-v="mid">Captions in the middle</button></div>
+</div>
+<div class="card">
+<h2>Post text</h2>
+<div class="field"><label for="notes">What is this video about?</label>
+<textarea id="notes" style="min-height:76px" placeholder="Product name, the offer, who it is for, where to buy"></textarea></div>
+<button class="btn go" id="bWrite" type="button" hidden>Write my post text</button>
+<p class="mute" id="writeNote">Sends your notes, your script and up to 4 still frames from your clips to Claude, which writes a version for each app.</p>
+<div class="field"><label for="pTitle">Title</label><input id="pTitle" type="text"></div>
+<div class="field"><div class="row" style="justify-content:space-between"><label for="pTT">TikTok</label><button class="btn sm" type="button" data-copy="pTT">Copy</button></div><textarea id="pTT" style="min-height:76px"></textarea></div>
+<div class="field"><div class="row" style="justify-content:space-between"><label for="pIG">Instagram and Facebook</label><button class="btn sm" type="button" data-copy="pIG">Copy</button></div><textarea id="pIG"></textarea></div>
+<div class="field"><div class="row" style="justify-content:space-between"><label for="pYT">YouTube description</label><button class="btn sm" type="button" data-copy="pYT">Copy</button></div><textarea id="pYT"></textarea></div>
+<div class="row"><div class="field" style="flex:1 1 150px"><label for="planDate">Post day</label><input id="planDate" type="date"></div>
+<button class="btn" id="bPlan" type="button" style="align-self:flex-end">Put all four on the calendar</button></div>
+</div>
+</section>
+
+<!-- 04 CALENDAR -->
+<style>
+.calhead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.grid .dow{font:500 10px/1 var(--mono);color:var(--mute);text-align:center;padding:4px 0;text-transform:uppercase}
+.day{min-height:52px;border:1px solid var(--line);border-radius:8px;background:var(--card);padding:4px;display:flex;flex-direction:column;gap:3px;align-items:flex-start;cursor:pointer;min-width:0}
+.day b{font:500 13px/1 var(--mono)}
+.day.today{border-color:var(--ink);border-width:2px}.day.sel{background:var(--ink);color:var(--paper)}
+.day em{font:500 9px/1 var(--mono);font-style:normal;background:var(--tally);color:var(--on-tally);padding:2px 3px;border-radius:3px}
+.day em.done{background:var(--ok)}.day em.ex{background:transparent;color:var(--mute);border:1px dashed var(--mute)}
+.post{border-top:1px solid var(--line);padding:12px 0;display:flex;flex-direction:column;gap:8px}
+.post:first-child{border-top:0;padding-top:0}
+.post .when{font:500 13px/1.3 var(--mono)}
+.post .ttl{font-weight:600;overflow-wrap:anywhere}
+.post .cap{font-size:14px;color:var(--mute);white-space:pre-wrap;overflow-wrap:anywhere}
+.pill{font:500 11px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;padding:4px 7px;border-radius:999px;border:1.5px solid currentColor}
+.pill.late{color:var(--fast)}.pill.done{color:var(--ok)}.pill.today{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.checks{display:flex;flex-wrap:wrap;gap:6px}
+.checks label{display:flex;align-items:center;gap:6px;border:1.5px solid var(--line);border-radius:999px;padding:8px 12px;font-size:15px;cursor:pointer}
+</style>
+<section class="view" id="v-calendar" hidden>
+<div class="card">
+<div class="calhead"><button class="ic" id="calPrev" type="button" aria-label="Previous month">&lt;</button><h2 id="calTitle"></h2><button class="ic" id="calNext" type="button" aria-label="Next month">&gt;</button></div>
+<div class="grid" id="calGrid"></div>
+<p class="mute" id="calSync">Saved on this phone.</p>
+</div>
+<div class="card">
+<div class="row" style="justify-content:space-between"><h3>Posts</h3><span class="tag" id="dueCount"></span></div>
+<div id="postList"></div>
+</div>
+<form class="card" id="postForm">
+<h3>Plan a post</h3>
+<div class="field"><label for="fTitle">Video</label><input id="fTitle" type="text" placeholder="Lace install, part 1" required></div>
+<div class="row"><div class="field" style="flex:1 1 140px"><label for="fDate">Day</label><input id="fDate" type="date" required></div>
+<div class="field" style="flex:1 1 110px"><label for="fTime">Time</label><input id="fTime" type="time" value="18:00"></div></div>
+<div class="field"><span class="lab">Where</span><div class="checks">
+<label><input type="checkbox" id="fTT" checked>TikTok</label><label><input type="checkbox" id="fIG">Instagram</label>
+<label><input type="checkbox" id="fFB">Facebook</label><label><input type="checkbox" id="fYT">YouTube</label></div></div>
+<div class="field"><label for="fCap">Post text</label><textarea id="fCap" style="min-height:76px"></textarea></div>
+<button class="btn go" type="submit">Add to calendar</button>
+</form>
+<div class="card" id="botSetup">
+<div class="row" style="justify-content:space-between"><h3>Posting bot</h3><span class="pill" id="botState">Not set up</span></div>
+<p class="mute">A Telegram posting bot can put your YouTube videos up by itself and add captions from your voice. Type its Telegram name here once.</p>
+<div class="row"><div class="field" style="flex:1 1 200px"><label for="botName">Bot's Telegram name</label><input id="botName" type="text" placeholder="@YourPosterBot" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+<button class="btn" id="bBotSave" type="button" style="align-self:flex-end">Save</button></div>
+</div>
+<p class="mute">YouTube videos can go through your posting bot, which puts them up by itself. TikTok, Instagram and Facebook only let approved business tools publish, so the calendar opens the app and you post there.</p>
+</section>
+
+</div>
+<video id="rv" playsinline preload="auto"></video>
+<div id="toast" role="status" hidden></div>
+
+<script>
+(function(){
+'use strict';
+var $=function(id){return document.getElementById(id)};
+var esc=function(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})};
+var LS={get:function(k,d){try{var v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set:function(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+var tc=function(s){s=Math.max(0,Math.round(s||0));var m=Math.floor(s/60);return(m<10?'0':'')+m+':'+(s%60<10?'0':'')+(s%60)};
+var toastT;function toast(m){var t=$('toast');t.textContent=m;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(function(){t.hidden=true},3800)}
+var cssv=function(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim()};
+var cap=function(n){try{return(window.claude&&claude.use)?claude.use(n).catch(function(){return null}):Promise.resolve(null)}catch(e){return Promise.resolve(null)}};
+var STANDALONE=!(window.claude&&window.claude.use);   /* true on its own web address: the page then saves and shares files itself */
+var raf=function(){return new Promise(function(r){requestAnimationFrame(r)})};
+var iso=function(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+var today=function(){return iso(new Date())};
+
+/* ---------- state ---------- */
+var PRESET={talk:{quiet:'cut',pause:.5},tutorial:{quiet:'fast',pause:.8},promo:{quiet:'cut',pause:.3},vlog:{quiet:'keep',pause:1.2}};
+var S=Object.assign({style:'talk',quiet:'cut',pause:.5,rate:4,format:'short',len:30,fit:'fill',qual:'hi',capPos:'low',script:{short:'',long:''},notes:'',post:{title:'',tt:'',ig:'',yt:''},bot:'',botApp:'tiktok',botWhen:'auto'},LS.get('cr.settings.v1',{}));
+if(['bot','type','off'].indexOf(S.capMode)<0)S.capMode=S.capOn===0?'off':'type';   /* older saves had capOn 1/0 */
+var clips=[],nextId=1,plan=[],cards=[],steps=[],planDur=0,busy=false,stopFlag=false;
+var saveS=function(){LS.set('cr.settings.v1',S)};
+var PHOTO_SEC=3,MAX_SCAN=140*1024*1024;
+
+/* ---------- views ---------- */
+var VIEWS=['footage','edit','captions','calendar'];
+function route(){var h=(location.hash||'').slice(1);if(VIEWS.indexOf(h)<0)h='footage';
+VIEWS.forEach(function(v){$('v-'+v).hidden=v!==h});
+document.querySelectorAll('.tabs a').forEach(function(a){if(a.getAttribute('href')==='#'+h)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
+if(h==='edit'&&!busy)refresh();
+if(goTo){var g=$(goTo);goTo=null;if(g)setTimeout(function(){g.scrollIntoView({block:'center'})},60)}}
+window.addEventListener('hashchange',route);
+
+/* ---------- footage ---------- */
+function evt(el,name,ms){return new Promise(function(res,rej){var to=setTimeout(function(){off();rej(new Error('timeout'))},ms||8000);
+function ok(){off();res()}function bad(){off();rej(new Error('error'))}
+function off(){clearTimeout(to);el.removeEventListener(name,ok);el.removeEventListener('error',bad)}
+el.addEventListener(name,ok);el.addEventListener('error',bad)})}
+function thumbOf(src,w,h,clip){try{var c=document.createElement('canvas'),s=320/Math.max(w,h);c.width=Math.round(w*s);c.height=Math.round(h*s);
+c.getContext('2d').drawImage(src,0,0,c.width,c.height);clip.thumb=c.toDataURL('image/jpeg',.7);c.toBlob(function(b){clip.thumbBlob=b},'image/jpeg',.8)}catch(e){}}
+async function probe(clip){
+if(clip.kind==='image'){var im=new Image();im.src=clip.url;try{await im.decode()}catch(e){await evt(im,'load',8000).catch(function(){})}
+clip.img=im;clip.w=im.naturalWidth;clip.h=im.naturalHeight;clip.dur=PHOTO_SEC;clip.an='photo';if(clip.w)thumbOf(im,clip.w,clip.h,clip);else clip.an='bad';return}
+var v=document.createElement('video');v.muted=true;v.playsInline=true;v.preload='auto';v.src=clip.url;
+try{await evt(v,'loadedmetadata',12000);clip.dur=isFinite(v.duration)?v.duration:0;clip.w=v.videoWidth;clip.h=v.videoHeight;
+if(!clip.dur||!clip.w){clip.an='bad';return}
+try{v.currentTime=Math.min(.6,clip.dur/2);await evt(v,'seeked',6000);thumbOf(v,clip.w,clip.h,clip)}catch(e){}
+}catch(e){clip.an='bad'}
+v.removeAttribute('src');try{v.load()}catch(e){}
+}
+async function scan(clip){
+if(clip.kind!=='video'||clip.an==='bad')return;
+if(clip.file.size>MAX_SCAN){clip.an='big';return}
+try{var buf=await clip.file.arrayBuffer();var OC=window.OfflineAudioContext||window.webkitOfflineAudioContext;var oc=new OC(1,2,22050);
+var ab=await new Promise(function(res,rej){var p=oc.decodeAudioData(buf,res,rej);if(p&&p.catch)p.catch(rej)});buf=null;
+var d=ab.getChannelData(0),sr=ab.sampleRate,win=Math.round(sr*.05),n=Math.floor(d.length/win),rms=new Float32Array(n);
+for(var i=0;i<n;i++){var a=0,o=i*win;for(var j=0;j<win;j+=2){var x=d[o+j];a+=x*x}rms[i]=Math.sqrt(a/(win/2))}
+var sorted=Array.prototype.slice.call(rms).sort(function(a,b){return a-b}),q=function(p){return sorted[Math.min(n-1,Math.floor(n*p))]||0};
+var floor=q(.15),peak=q(.97);
+var wave=[],wn=90;for(var k=0;k<wn;k++){var m=0;for(var z=Math.floor(k*n/wn);z<Math.floor((k+1)*n/wn);z++)if(rms[z]>m)m=rms[z];wave.push(m)}
+clip.wave=wave;clip.peak=peak;
+if(peak<.006||n<4){clip.an='quiet';clip.speech=[];clip.thr=1;return}
+var thr=Math.max(.005,floor+(peak-floor)*.2);clip.thr=thr;
+var runs=[],st=-1;for(i=0;i<=n;i++){var on=i<n&&rms[i]>thr;if(on&&st<0)st=i;if(!on&&st>=0){runs.push([st*.05,i*.05]);st=-1}}
+var mg=[];runs.forEach(function(r){var l=mg[mg.length-1];if(l&&r[0]-l[1]<.25)l[1]=r[1];else mg.push(r.slice())});
+clip.speech=mg.filter(function(r){return r[1]-r[0]>=.15}).map(function(r){var s=Math.max(0,r[0]-.1),e=Math.min(clip.dur,r[1]+.14),lv=0,c=0;
+for(var i=Math.floor(r[0]/.05);i<Math.min(n,Math.ceil(r[1]/.05));i++){lv+=rms[i];c++}return{s:s,e:e,lv:c?lv/c:0}});
+clip.an=clip.speech.length?'ok':'quiet';
+}catch(e){clip.an='unk'}
+}
+var queue=Promise.resolve();
+$('pick').addEventListener('change',function(ev){var fs=Array.prototype.slice.call(ev.target.files||[]);ev.target.value='';
+fs.forEach(function(f){var kind=/^image\//.test(f.type)?'image':(/^video\//.test(f.type)||/\.(mp4|mov|m4v|webm)$/i.test(f.name))?'video':null;
+if(!kind){toast(f.name+' is not a video or picture.');return}
+var clip={id:nextId++,file:f,url:URL.createObjectURL(f),kind:kind,name:f.name||(kind==='image'?'Photo':'Video'),dur:0,an:'wait',speech:[]};
+clips.push(clip);
+queue=queue.then(function(){return probe(clip)}).then(function(){if(clip.kind==='video'&&clip.an==='wait'){clip.an='scan';refresh();return scan(clip)}}).then(refresh,refresh)});
+refresh()});
+function clipNote(c){var q=0;if(c.an==='ok'){var t=c.speech.reduce(function(a,r){return a+r.e-r.s},0);q=Math.max(0,c.dur-t)}
+return{wait:'Reading…',scan:'Listening for pauses…',ok:c.speech.length+' talking part'+(c.speech.length===1?'':'s')+', '+tc(q)+' quiet',
+quiet:'No talking found. Used as background footage.',big:'Too large to scan for pauses on a phone. Kept whole.',unk:'Could not read the sound. Kept whole.',
+photo:'Photo, shows for '+PHOTO_SEC+' seconds',bad:'This file would not open. Remove it and try another.'}[c.an]||''}
+function resNote(c){if(!c.w||!c.h||c.an==='bad')return'';var t=c.w+'×'+c.h;
+return Math.min(c.w,c.h)>=1000?t:t+'. If the original is sharper, pick it again: in the photo picker, open Options and set Format to Current.'}
+function drawWave(cv,c){var x=cv.getContext('2d'),w=cv.width=cv.clientWidth*2||360,h=cv.height=44;x.clearRect(0,0,w,h);
+if(!c.wave)return;var n=c.wave.length,pk=Math.max(c.peak||.01,.01),bw=w/n,ty=cssv('--tally'),ln=cssv('--mute');
+for(var i=0;i<n;i++){var v=Math.min(1,c.wave[i]/pk),bh=Math.max(2,v*h);x.fillStyle=c.wave[i]>(c.thr||1)?ty:ln;x.globalAlpha=c.wave[i]>(c.thr||1)?1:.45;x.fillRect(i*bw,(h-bh)/2,Math.max(1,bw-1.5),bh)}}
+var EX_CLIPS=[{name:'Example: talking to camera',note:'6 talking parts, 00:19 quiet',d:'01:12'},{name:'Example: close-up of hands',note:'No talking found. Used as background footage.',d:'00:24'}];
+function renderClips(){var L=$('clipList');$('exFoot').hidden=clips.length>0;
+if(!clips.length){L.innerHTML=EX_CLIPS.map(function(c,i){return'<div class="clip" style="opacity:.6"><div class="thumb"><b>'+c.d+'</b></div><div class="meta"><span class="nm">'+c.name+'</span><span class="mute">'+c.note+'</span></div><span></span></div>'}).join('');return}
+L.innerHTML=clips.map(function(c,i){return'<div class="clip"><div class="thumb"'+(c.thumb?' style="background-image:url('+c.thumb+')"':'')+'><b>'+(c.kind==='image'?'PHOTO':tc(c.dur))+'</b></div>'+
+'<div class="meta"><span class="nm">'+(i+1)+'. '+esc(c.name)+'</span>'+(c.wave?'<canvas data-w="'+c.id+'"></canvas>':'')+'<span class="mute">'+esc(clipNote(c))+'</span>'+(resNote(c)?'<span class="mute">'+esc(resNote(c))+'</span>':'')+'</div>'+
+'<div class="acts"><button class="ic" type="button" data-up="'+c.id+'" aria-label="Move clip '+(i+1)+' earlier"'+(i?'':' disabled')+'>&#8593;</button>'+
+'<button class="ic" type="button" data-dn="'+c.id+'" aria-label="Move clip '+(i+1)+' later"'+(i<clips.length-1?'':' disabled')+'>&#8595;</button>'+
+'<button class="ic" type="button" data-rm="'+c.id+'" aria-label="Remove clip '+(i+1)+'">&#10005;</button></div></div>'}).join('');
+L.querySelectorAll('canvas[data-w]').forEach(function(cv){var c=clips.find(function(c){return c.id==cv.dataset.w});if(c)drawWave(cv,c)})}
+$('clipList').addEventListener('click',function(e){var b=e.target.closest('button');if(!b||busy)return;var id=+(b.dataset.up||b.dataset.dn||b.dataset.rm),i=clips.findIndex(function(c){return c.id===id});if(i<0)return;
+if(b.dataset.rm){URL.revokeObjectURL(clips[i].url);clips.splice(i,1)}else{var j=b.dataset.up?i-1:i+1;if(j<0||j>=clips.length)return;var t=clips[i];clips[i]=clips[j];clips[j]=t}refresh()});
+
+/* ---------- edit plan ---------- */
+function buildPlan(){var P=[];
+clips.forEach(function(c,ci){if(c.an==='bad'||c.an==='wait'||c.an==='scan')return;
+if(c.kind==='image'){P.push({c:c,ci:ci,s:0,e:PHOTO_SEC,rate:1,type:'photo'});return}
+if(c.an==='big'||c.an==='unk'){P.push({c:c,ci:ci,s:0,e:c.dur,rate:1,type:'whole',lv:.5});return}
+if(c.an==='quiet'){if(S.quiet==='keep')P.push({c:c,ci:ci,s:0,e:c.dur,rate:1,type:'quiet'});else P.push({c:c,ci:ci,s:0,e:Math.min(c.dur,8*S.rate),rate:S.rate,mute:true,type:'fast'});return}
+var talk=[];c.speech.forEach(function(r){var l=talk[talk.length-1];if(l&&r.s-l.e<S.pause){l.lv=(l.lv*(l.e-l.s)+r.lv*(r.e-r.s))/(r.e-l.s);l.e=r.e}else talk.push({s:r.s,e:r.e,lv:r.lv})});
+var pos=0;var gap=function(a,b){if(b-a<.25)return;if(S.quiet==='fast')P.push({c:c,ci:ci,s:a,e:b,rate:S.rate,mute:true,type:'fast'});else if(S.quiet==='keep')P.push({c:c,ci:ci,s:a,e:b,rate:1,type:'quiet'})};
+talk.forEach(function(t){gap(pos,t.s);P.push({c:c,ci:ci,s:t.s,e:t.e,rate:1,type:'talk',lv:t.lv});pos=t.e});gap(pos,c.dur)});
+P.forEach(function(p,i){p.i=i;p.out=(p.e-p.s)/p.rate});
+if(S.format==='short'){var tot=P.reduce(function(a,p){return a+p.out},0);
+if(tot>S.len){var main=P.filter(function(p){return p.type==='talk'||p.type==='whole'});if(!main.length)main=P.slice();
+var pick=[],left=S.len,first=main[0],rest=main.slice(1).sort(function(a,b){return(b.lv||0)-(a.lv||0)});
+[first].concat(rest).forEach(function(p){if(left<1.5)return;if(p.out>left){p=Object.assign({},p,{e:p.s+left*p.rate,out:left})}pick.push(p);left-=p.out});
+P=pick.sort(function(a,b){return a.i-b.i})}}
+return P}
+function buildCards(P,text){var cs=[],ss=[],talk=[],t=0;
+P.forEach(function(p){if(p.type==='talk'||p.type==='whole')talk.push([t,t+p.out]);t+=p.out});if(!talk.length&&t)talk.push([0,t]);
+var T=talk.reduce(function(a,x){return a+x[1]-x[0]},0),items=[];
+String(text||'').split(/\n+/).forEach(function(line){line=line.trim();if(!line)return;if(line[0]==='#'){items.push({step:line.replace(/^#+\s*/,'')});return}
+var cur=[];line.split(/\s+/).forEach(function(w){cur.push(w);if(cur.length>=5||(/[.!?,;:]$/.test(w)&&cur.length>=2)){items.push({t:cur.join(' ')});cur=[]}});if(cur.length)items.push({t:cur.join(' ')})});
+var total=items.reduce(function(a,i){return a+(i.t?i.t.length+2:0)},0)||1,pos=0;
+var at=function(x){var r=x*T;for(var i=0;i<talk.length;i++){var d=talk[i][1]-talk[i][0];if(r<=d+1e-6)return talk[i][0]+r;r-=d}return t};
+if(T)items.forEach(function(it){if(it.step){ss.push({t:at(pos/total),text:it.step});return}var a=at(pos/total);pos+=it.t.length+2;cs.push({a:a,b:at(pos/total),text:it.t})});
+return{cards:cs,steps:ss,dur:t}}
+var EX_PLAN=[['talk',5,0],['fast',1.5,0],['talk',7,0],['talk',4,0],['fast',2,1],['talk',6,0],['photo',3,2],['talk',5,0]];
+function renderTimeline(){var ex=!plan.length;$('exTl').hidden=!ex;var P=ex?EX_PLAN.map(function(x){return{type:x[0],out:x[1],ci:x[2]}}):plan,D=P.reduce(function(a,p){return a+p.out},0)||1;
+$('tClip').innerHTML=P.map(function(p){return'<span class="'+(p.ci%2?'c-b':'c-a')+'" style="width:'+(p.out/D*100)+'%" title="Clip '+(p.ci+1)+'"></span>'}).join('');
+$('tEdit').innerHTML='<div id="head"></div>'+P.map(function(p){return'<span class="p-'+p.type+'" style="width:'+(p.out/D*100)+'%"></span>'}).join('');
+var C=ex?[{a:0,b:5},{a:6.5,b:13},{a:13.5,b:17},{a:19.5,b:25}]:(S.capMode==='type'?cards:[]),h='',pos=0;
+C.forEach(function(c){if(c.a>pos)h+='<span class="p-gap" style="width:'+((c.a-pos)/D*100)+'%"></span>';h+='<span class="p-cap" style="width:'+(Math.max(0,c.b-Math.max(c.a,pos))/D*100)+'%"></span>';pos=Math.max(pos,c.b)});
+if(!ex&&S.capMode==='type')steps.forEach(function(s){h+='<span class="p-step" style="left:'+(s.t/D*100)+'%"></span>'});
+$('tCap').innerHTML=h}
+function refresh(){plan=buildPlan();var r=buildCards(plan,S.script[S.format]);cards=r.cards;steps=r.steps;planDur=r.dur;
+var raw=clips.reduce(function(a,c){return a+(c.dur||0)},0);
+$('rClips').textContent=clips.length;$('rRaw').textContent=tc(raw);$('rCut').textContent=tc(planDur);
+$('sPieces').textContent=plan.length;$('sLen').textContent=tc(planDur);
+var kept=plan.reduce(function(a,p){return a+(p.e-p.s)},0);$('sCut').textContent=tc(Math.max(0,raw-kept));
+$('capCount').textContent=cards.length+' caption card'+(cards.length===1?'':'s');$('stepCount').textContent=steps.length+' step title'+(steps.length===1?'':'s');
+renderClips();renderTimeline();if(!busy)idle();paintBot()}
+
+/* ---------- controls ---------- */
+function group(id,key,num,after){var g=$(id);function paint(){g.querySelectorAll('button').forEach(function(b){b.setAttribute('aria-pressed',String(String(S[key])===b.dataset.v))})}
+g.addEventListener('click',function(e){var b=e.target.closest('button');if(!b||busy)return;S[key]=num?+b.dataset.v:b.dataset.v;if(after)after();paintAll();saveS();refresh()});painters.push(paint)}
+var painters=[];function paintAll(){painters.forEach(function(p){p()});$('gRate').hidden=S.quiet!=='fast';$('shortBox').hidden=S.format!=='short';
+$('typeBox').hidden=$('capCounts').hidden=S.capMode!=='type';$('botCapBox').hidden=S.capMode!=='bot';$('gPos').hidden=S.capMode==='off';
+$('pause').value=S.pause;$('pauseV').textContent=(+S.pause).toFixed(1);$('capFor').textContent=S.format==='short'?'Short':'Long video';$('script').value=S.script[S.format]||''}
+group('gStyle','style',0,function(){var p=PRESET[S.style];S.quiet=p.quiet;S.pause=p.pause});
+group('gFormat','format',0,function(){S.fit=S.format==='short'?'fill':'fit'});
+group('gLen','len',1);group('gQuiet','quiet');group('gRate','rate',1);group('gFit','fit');group('gQual','qual');group('gCap','capMode');group('gPos','capPos');
+$('pause').addEventListener('input',function(e){S.pause=+e.target.value;$('pauseV').textContent=S.pause.toFixed(1);saveS();refresh()});
+$('script').addEventListener('input',function(e){S.script[S.format]=e.target.value;saveS();refresh()});
+$('notes').value=S.notes||'';$('notes').addEventListener('input',function(e){S.notes=e.target.value;saveS();paintBot()});
+[['pTitle','title'],['pTT','tt'],['pIG','ig'],['pYT','yt']].forEach(function(p){$(p[0]).value=S.post[p[1]]||'';$(p[0]).addEventListener('input',function(e){S.post[p[1]]=e.target.value;saveS();if(p[1]==='title')paintBot()})});
+
+/* ---------- render engine ---------- */
+var cv=$('cv'),ctx=cv.getContext('2d'),vid=$('rv'),W=720,H=1280,actx,srcNode,gain,dest;
+function srcShort(){var m=0;clips.forEach(function(c){if(c.w&&c.h&&c.an!=='bad')m=Math.max(m,Math.min(c.w,c.h))});return m}
+function dims(){var hi=S.qual!=='std'&&srcShort()>=1000,s=hi?1080:720,l=hi?1920:1280;return S.format==='short'?[s,l]:[l,s]}   /* never bigger than the footage */
+function vbps(total){var b=W*H>1.5e6?(S.format==='short'?12e6:10e6):6e6,cap=190e6*8/Math.max(total,1)-192e3;return Math.round(Math.max(2e6,Math.min(b,cap)))}   /* keeps the file under about 190 MB */
+function place(sw,sh,mode,z){var s=(mode==='cover'?Math.max(W/sw,H/sh):Math.min(W/sw,H/sh))*(z||1),w=sw*s,h=sh*s;return[(W-w)/2,(H-h)/2,w,h]}
+function paint(src,sw,sh,z){ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);if(!sw||!sh)return;var r;
+try{if(S.fit==='fill'||Math.abs(sw/sh-W/H)<.03){r=place(sw,sh,'cover',z);ctx.drawImage(src,r[0],r[1],r[2],r[3])}
+else{ctx.globalAlpha=.3;r=place(sw,sh,'cover',1.15);ctx.drawImage(src,r[0],r[1],r[2],r[3]);ctx.globalAlpha=1;r=place(sw,sh,'contain',z);ctx.drawImage(src,r[0],r[1],r[2],r[3])}}catch(e){ctx.globalAlpha=1}}
+function wrap(text,max){var out=[],cur='';text.split(/\s+/).forEach(function(w){var t=cur?cur+' '+w:w;if(ctx.measureText(t).width>max&&cur){out.push(cur);cur=w}else cur=t});if(cur)out.push(cur);return out}
+function overlay(t){if(S.capMode!=='type')return;
+var c=null;for(var i=0;i<cards.length;i++)if(t>=cards[i].a&&t<cards[i].b){c=cards[i];break}
+if(c){var fs=Math.round(Math.min(W,H)*.066);ctx.font='700 '+fs+'px "Instrument Sans",system-ui,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';
+var lines=wrap(c.text,W*.84),y=H*(S.capPos==='mid'?.5:.76)-(lines.length-1)*fs*.6;
+lines.forEach(function(l,k){var yy=y+k*fs*1.2;ctx.lineWidth=fs*.24;ctx.strokeStyle='rgba(0,0,0,.88)';ctx.strokeText(l,W/2,yy);ctx.fillStyle='#fff';ctx.fillText(l,W/2,yy)})}
+var st=null;for(var j=steps.length-1;j>=0;j--)if(t>=steps[j].t&&t<steps[j].t+4){st=steps[j];break}
+if(st){var f2=Math.round(Math.min(W,H)*.06);ctx.font='800 '+f2+'px "Big Shoulders Display","Arial Narrow",sans-serif';ctx.textAlign='left';ctx.textBaseline='middle';
+var tx=st.text.toUpperCase(),tw=Math.min(ctx.measureText(tx).width,W*.84),x=W*.05,y2=H*.075;ctx.fillStyle='#D92D20';ctx.fillRect(x,y2-f2*.72,tw+f2*.8,f2*1.44);ctx.fillStyle='#fff';ctx.fillText(tx,x+f2*.4,y2+f2*.04,W*.84)}}
+function idle(){var d=dims();W=d[0];H=d[1];if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H}
+ctx.fillStyle='#0b0912';ctx.fillRect(0,0,W,H);ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle';
+ctx.font='800 '+Math.round(Math.min(W,H)*.11)+'px "Big Shoulders Display","Arial Narrow",sans-serif';
+ctx.fillText(plan.length?'READY TO CUT':'ADD FOOTAGE',W/2,H/2-Math.min(W,H)*.04);
+ctx.font='500 '+Math.round(Math.min(W,H)*.04)+'px "DM Mono",monospace';ctx.globalAlpha=.7;
+ctx.fillText(plan.length?plan.length+' pieces  '+tc(planDur):'then press preview',W/2,H/2+Math.min(W,H)*.07);ctx.globalAlpha=1;
+var mb=Math.max(1,Math.round((vbps(planDur)+192e3)*planDur/8/1048576)),p=Math.min(W,H);
+$('status').textContent=plan.length?'Ready: '+plan.length+' pieces, '+tc(planDur)+' long, about '+mb+' MB at '+p+'p.'+(S.qual!=='std'&&p<1080?' Your clips are smaller than 1080p, so this is as sharp as they get.':'')+' Press Preview to watch it cut.':(clips.length?'Still reading your clips…':'Add footage, then press Preview.');
+$('bPrev').disabled=$('bMake').disabled=!plan.length}
+function seek(v,t){return new Promise(function(res){if(Math.abs(v.currentTime-t)<.03&&v.readyState>=2)return res();
+var to=setTimeout(done,4000);function done(){clearTimeout(to);v.removeEventListener('seeked',done);res()}v.addEventListener('seeked',done);try{v.currentTime=t}catch(e){done()}})}
+function pickMime(){if(!window.MediaRecorder||!cv.captureStream)return null;var m=['video/mp4;codecs=avc1.64002A,mp4a.40.2','video/mp4;codecs=avc1.4D402A,mp4a.40.2','video/mp4;codecs=avc1.42E02A,mp4a.40.2','video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];   /* H.264 first: every app takes it */
+for(var i=0;i<m.length;i++){try{if(MediaRecorder.isTypeSupported(m[i]))return m[i]}catch(e){}}return null}
+var outBlob=null,outExt='mp4',outUrl=null;
+async function run(record){
+if(busy||!plan.length)return;var mime=record?pickMime():null;
+if(record&&!mime){toast('This browser cannot record video. Open this page in Safari or Chrome.');return}
+busy=true;stopFlag=false;var P=plan.slice(),total=planDur,rec=null,chunks=[],outT=0,lock=null,drawN=0,drawMs=0;
+var d=dims();W=d[0];H=d[1];cv.width=W;cv.height=H;
+$('bPrev').hidden=$('bMake').hidden=true;$('bStop').hidden=false;$('bCover').hidden=true;$('result').hidden=true;$('botCard').hidden=true;
+$('tally').classList.add('live');$('tallyT').textContent=record?'REC':'LIVE EDIT';$('status').textContent='Getting ready…';
+/* unlock sound and video inside the tap */
+try{var AC=window.AudioContext||window.webkitAudioContext;if(!actx)actx=new AC();actx.resume()}catch(e){}
+var fv=P.find(function(p){return p.c.kind==='video'});
+if(fv){if(vid._id!==fv.c.id){vid.src=fv.c.url;vid._id=fv.c.id}vid.muted=false;try{var pp=vid.play();if(pp&&pp.catch)pp.catch(function(){})}catch(e){}}
+try{if(actx&&!srcNode){srcNode=actx.createMediaElementSource(vid);gain=actx.createGain();srcNode.connect(gain);gain.connect(actx.destination);dest=actx.createMediaStreamDestination();gain.connect(dest)}}catch(e){}
+try{if(document.fonts)await Promise.race([document.fonts.load('700 40px "Instrument Sans"'),new Promise(function(r){setTimeout(r,1500)})])}catch(e){}
+try{lock=navigator.wakeLock?await navigator.wakeLock.request('screen'):null}catch(e){}
+if(record){try{var tracks=cv.captureStream(30).getVideoTracks();if(dest)tracks=tracks.concat(dest.stream.getAudioTracks());
+rec=new MediaRecorder(new MediaStream(tracks),{mimeType:mime,videoBitsPerSecond:vbps(total),audioBitsPerSecond:192000});
+rec.ondataavailable=function(e){if(e.data&&e.data.size)chunks.push(e.data)}}catch(e){rec=null;toast('Recording could not start in this browser.');}}
+var recGo=function(){if(!rec)return;try{if(rec.state==='inactive')rec.start(1000);else if(rec.state==='paused')rec.resume()}catch(e){}};
+var recHold=function(){if(!rec)return;try{if(rec.state==='recording')rec.pause()}catch(e){}};
+var head=function(t){var h=$('head');if(h)h.style.left=Math.min(100,t/total*100)+'%';$('prog').style.width=Math.min(100,t/total*100)+'%'};
+var failed=null;
+try{
+if(record&&!rec)throw new Error('norec');
+for(var i=0;i<P.length&&!stopFlag;i++){var p=P[i],c=p.c,label={talk:'Cutting to the talking',whole:'Playing',fast:'Speeding up '+p.rate+'x',quiet:'Keeping the quiet part',photo:'Showing photo'}[p.type];
+$('status').textContent=label+', clip '+(p.ci+1)+'  ·  piece '+(i+1)+' of '+P.length+'  ·  '+tc(outT)+' / '+tc(total);
+if(c.kind==='image'){paint(c.img,c.w,c.h,1);overlay(outT);recGo();var t0=performance.now();
+var lastI=0;
+while(!stopFlag){var nI=performance.now(),el=(nI-t0)/1000;if(el>=p.out)break;if(nI-lastI>=30){lastI=nI;drawN++;paint(c.img,c.w,c.h,1+.06*el/p.out);overlay(outT+el);head(outT+el)}await raf()}
+drawMs+=performance.now()-t0;recHold();outT+=p.out;continue}
+var cont=vid._id===c.id&&!vid.paused&&Math.abs(vid.currentTime-p.s)<.09;
+if(!cont){recHold();vid.pause();if(vid._id!==c.id){vid.src=c.url;vid._id=c.id;await evt(vid,'loadedmetadata',12000).catch(function(){})}
+vid.playbackRate=1;await seek(vid,p.s);paint(vid,vid.videoWidth,vid.videoHeight,1);overlay(outT)}
+if(gain){try{gain.gain.cancelScheduledValues(actx.currentTime);gain.gain.setValueAtTime(p.mute?0:.0001,actx.currentTime);if(!p.mute)gain.gain.linearRampToValueAtTime(1,actx.currentTime+.04)}catch(e){gain.gain.value=p.mute?0:1}}else vid.muted=!!p.mute;
+vid.playbackRate=p.rate;if(vid.paused){try{await vid.play()}catch(e){throw new Error('play')}}
+recGo();var lastT=vid.currentTime,lastMove=performance.now(),lastD=0,tS=lastMove;
+while(!stopFlag){var ct=vid.currentTime;if(ct>=p.e-.02||vid.ended)break;
+if(ct!==lastT){lastT=ct;lastMove=performance.now()}else if(performance.now()-lastMove>3000)break;
+var nD=performance.now();   /* draw about 30 times a second: the recording runs at 30 */
+if(nD-lastD>=30){lastD=nD;drawN++;var o=outT+Math.max(0,ct-p.s)/p.rate;paint(vid,vid.videoWidth,vid.videoHeight,1);overlay(o);head(o)}
+await raf()}
+drawMs+=performance.now()-tS;outT+=p.out}
+}catch(e){failed=e}
+recHold();try{vid.pause()}catch(e){}
+var blob=null;
+if(rec&&rec.state!=='inactive'){await new Promise(function(r){rec.onstop=r;try{rec.stop()}catch(e){r()}});if(!stopFlag&&!failed&&chunks.length)blob=new Blob(chunks,{type:(rec.mimeType||mime).split(';')[0]})}
+try{lock&&lock.release()}catch(e){}
+busy=false;$('bPrev').hidden=$('bMake').hidden=false;$('bStop').hidden=true;$('tally').classList.remove('live');$('tallyT').textContent='STANDBY';$('bCover').hidden=!canSave();
+if(failed){$('status').textContent=failed.message==='play'?'The phone blocked playback. Tap Preview once more.':'Something stopped the edit. Try again, or remove the last clip you added.'}
+else if(stopFlag){$('status').textContent=record?'Stopped. No video was made.':'Preview stopped.'}
+else if(record&&blob){outBlob=blob;outExt=/mp4/.test(blob.type)?'mp4':'webm';if(outUrl)URL.revokeObjectURL(outUrl);outUrl=URL.createObjectURL(blob);$('outV').src=outUrl;
+var fps=drawMs>1500?drawN/(drawMs/1000):30,odd=outExt==='webm'||/vp0?[89]|av01/i.test(rec.mimeType||mime);
+$('outInfo').textContent=(S.format==='short'?'Short':'Long')+', '+tc(total)+', '+W+'×'+H+', '+(blob.size/1048576).toFixed(1)+' MB, .'+outExt+'.'
++(fps<21?' This phone only kept up with about '+Math.round(fps)+' pictures a second, so the video may look choppy. '+(W*H>1.5e6?'Under Sharpness, choose Smaller file, 720p and make it again.':'Close other apps and make it again.'):'')
++(odd?' This browser saved it in a format TikTok and Instagram may not accept. Make the video in Safari on an iPhone, or in Chrome on a newer Android phone.':'');
+$('result').hidden=false;$('saveMsg').textContent=canSave()?'':'Saving is not available in this view. If you opened a shared link, ask the owner to invite you by email as a Commenter. Otherwise open this page in your browser.';$('bSave').hidden=!canSave();
+botDo=S.capMode==='bot'&&hasTalk()?'caps':'post';$('botCard').hidden=false;paintBot();
+$('status').textContent='Done. Your video is below.';$('result').scrollIntoView({block:'nearest'})}
+else if(record){$('status').textContent='The recording came out empty. Try again in Safari or Chrome.'}
+else $('status').textContent='Preview finished. Press Make the video to save this cut.'}
+$('bPrev').addEventListener('click',function(){run(false)});
+$('bMake').addEventListener('click',function(){run(true)});
+$('bStop').addEventListener('click',function(){stopFlag=true});
+
+/* ---------- saving ---------- */
+var dl=null;function canSave(){return!!dl||STANDALONE}
+cap('downloads').then(function(d){dl=d;if(outBlob){$('bSave').hidden=!canSave();if(canSave())$('saveMsg').textContent=''}});
+/* Saving. Inside Claude the host saves the file. On its own address the page uses the phone's share sheet when it takes
+files (Save Video, Telegram and so on), and a plain download everywhere else. Must be called straight from a tap. */
+function plainDownload(blob,name){var a=document.createElement('a'),u=URL.createObjectURL(blob);a.href=u;a.download=name;document.body.appendChild(a);a.click();
+setTimeout(function(){URL.revokeObjectURL(u);a.remove()},60000);return Promise.resolve('Saved. Look in your Downloads or Files app.')}
+function saveOut(blob,name,type){
+if(dl)return dl.save({filename:name,data:blob}).then(function(){return'Saved. Look in your Photos or Files app.'});
+if(!STANDALONE)return Promise.reject({code:'unavailable'});
+var f=null;try{f=new File([blob],name,{type:type})}catch(e){}
+try{if(f&&navigator.canShare&&navigator.canShare({files:[f]}))
+return navigator.share({files:[f]}).then(function(){return'Done. If you chose Save Video, it is in your Photos.'},function(e){if(e&&e.name==='AbortError')throw{code:'declined'};return plainDownload(blob,name)})}catch(e){}
+return plainDownload(blob,name)}
+function dataBlob(u,type){var b=atob(u.split(',')[1]),n=b.length,a=new Uint8Array(n);while(n--)a[n]=b.charCodeAt(n);return new Blob([a],{type:type})}
+function saveErr(e){var c=e&&e.code;return c==='declined'?'Not saved.':c==='host_unavailable'||c==='unavailable'?'This app cannot save files. Open this page in your browser to save.':c==='too_large'?'That file is too large to save here. Try the Short version.':c==='rate_limited'?'One moment, then tap save again.':'Could not save. Try again.'}
+function stamp(){var d=new Date();return iso(d)+'-'+String(d.getHours()).padStart(2,'0')+String(d.getMinutes()).padStart(2,'0')}
+$('bSave').addEventListener('click',function(){if(!outBlob||!canSave())return;saveOut(outBlob,(S.format==='short'?'short-':'long-')+stamp()+'.'+outExt,(outBlob.type||'video/mp4').split(';')[0]).then(function(m){$('saveMsg').textContent=m},function(e){$('saveMsg').textContent=saveErr(e)})});
+$('bCover').addEventListener('click',function(){if(!canSave())return;var t=(S.post.title||'').trim();
+if(t){var fs=Math.round(Math.min(W,H)*.12);ctx.font='800 '+fs+'px "Big Shoulders Display","Arial Narrow",sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';
+var ls=wrap(t.toUpperCase(),W*.86),y=H*.3-(ls.length-1)*fs*.5;ls.forEach(function(l,k){ctx.lineWidth=fs*.2;ctx.strokeStyle='rgba(0,0,0,.9)';ctx.strokeText(l,W/2,y+k*fs);ctx.fillStyle='#fff';ctx.fillText(l,W/2,y+k*fs)})}
+var b;try{b=dataBlob(cv.toDataURL('image/jpeg',.92),'image/jpeg')}catch(e){toast('Could not make the cover picture.');return}   /* made at once, so the share sheet still counts as part of the tap */
+saveOut(b,'cover-'+stamp()+'.jpg','image/jpeg').then(function(){toast('Cover saved.')},function(e){toast(saveErr(e))})});
+
+/* ---------- post text ---------- */
+var ask=null;cap('sample').then(function(s){ask=s;$('bWrite').hidden=!s;if(!s)$('writeNote').textContent=STANDALONE?'Type the post text for each app below.':'Caption writing is not available in this view, so type your post text below.'});
+$('bWrite').addEventListener('click',async function(){if(!ask)return;var b=$('bWrite');b.disabled=true;b.textContent='Writing…';
+var prompt='You write social media post text for a small creator. Use her notes, her script and the attached still frames from her video. Write in a warm, plain voice, first person, no hype words, at most one emoji per post.\n\nNOTES:\n'+(S.notes||'(none)')+'\n\nSCRIPT:\n'+((S.script.long||S.script.short||'(none)').slice(0,3000))+
+'\n\nReply with JSON only, no other text, in this shape: {"title":"max 60 characters","tiktok":"one or two short lines then 4 hashtags","instagram":"two or three short sentences, a call to action, then 8 hashtags; also used on Facebook","youtube":"a two or three sentence description then 3 hashtags"}';
+try{var imgs=[];try{var lim=await ask.limits();if(lim&&lim.images)imgs=clips.map(function(c){return c.thumbBlob}).filter(Boolean).slice(0,4)}catch(e){}
+var opts=imgs.length?{images:imgs}:{},o;
+if(typeof ask.json==='function')o=await ask.json(prompt,opts);else{var r=await ask(prompt,opts);o=JSON.parse((r.text.match(/\{[\s\S]*\}/)||['{}'])[0])}
+o=o||{};S.post={title:String(o.title||''),tt:String(o.tiktok||''),ig:String(o.instagram||''),yt:String(o.youtube||'')};saveS();
+$('pTitle').value=S.post.title;$('pTT').value=S.post.tt;$('pIG').value=S.post.ig;$('pYT').value=S.post.yt;toast('Post text written. Read it over and change anything.')}
+catch(e){toast(e&&e.code==='rate_limited'?'Too many requests. Wait a minute and try again.':e&&e.code==='not_granted'?'Caption writing was not allowed.':'Could not write the post text. Try again.')}
+b.disabled=false;b.textContent='Write my post text'});
+document.addEventListener('click',function(e){var b=e.target.closest('[data-copy],[data-copytext]');if(!b)return;var text=b.dataset.copy?$(b.dataset.copy).value:b.dataset.copytext;
+if(!text){toast('Nothing to copy yet.');return}
+try{navigator.clipboard.writeText(text).then(function(){toast('Copied.')},function(){fallbackCopy(b,text)})}catch(err){fallbackCopy(b,text)}});
+function fallbackCopy(b,text){var ta=b.dataset.copy?$(b.dataset.copy):null;if(ta){ta.focus();ta.select();toast('Press and hold the selected text, then choose Copy.')}else toast('Copy is blocked here. Press and hold the text to copy it.')}
+
+/* ---------- calendar ---------- */
+var PF={tiktok:{n:'TikTok',a:'TT',u:'https://www.tiktok.com/upload'},instagram:{n:'Instagram',a:'IG',u:'https://www.instagram.com/'},facebook:{n:'Facebook',a:'FB',u:'https://www.facebook.com/'},youtube:{n:'YouTube',a:'YT',u:'https://studio.youtube.com/'}};
+var posts=LS.get('cr.posts.v1',[]),synced=LS.get('cr.synced.v1',[]),cloud=null,now=new Date(),cal={y:now.getFullYear(),m:now.getMonth(),sel:today()};
+function savePosts(){LS.set('cr.posts.v1',posts);LS.set('cr.synced.v1',synced)}
+/* The calendar always saves on this phone. It says it is in the account only once a save there has worked: a guest may not be allowed to write. */
+var SYNC_ON='Saved to your Claude account, so it follows you to other devices.',SYNC_OFF='Saved on this phone.';
+function cloudSet(p){if(!cloud)return;cloud.doc(p.id).set(Object.assign({kind:'post'},p)).then(function(){$('calSync').textContent=SYNC_ON;if(synced.indexOf(p.id)<0){synced.push(p.id);savePosts()}},function(){$('calSync').textContent=SYNC_OFF})}
+function cloudDel(id){synced=synced.filter(function(x){return x!==id});if(cloud)cloud.doc(id).delete().catch(function(){})}
+function addPost(p){p.id='p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);p.updated=Date.now();p.done=false;posts.push(p);cloudSet(p)}
+function exPosts(){var a=new Date(),b=new Date();a.setDate(a.getDate()+1);b.setDate(b.getDate()+3);
+return[{ex:1,id:'e1',title:'Example: Lace install, part 1',platform:'tiktok',date:iso(a),time:'18:00',caption:'Step by step, no skipping. Save this for your next install.'},{ex:1,id:'e2',title:'Example: Lace install, full tutorial',platform:'youtube',date:iso(b),time:'12:00',caption:'The whole install from prep to styling.'}]}
+function renderCal(){var list=posts.length?posts:exPosts(),y=cal.y,m=cal.m,first=new Date(y,m,1).getDay(),days=new Date(y,m+1,0).getDate(),td=today();
+$('calTitle').textContent=new Date(y,m,1).toLocaleDateString('en-US',{month:'long',year:'numeric'});
+var h=['S','M','T','W','T','F','S'].map(function(d){return'<span class="dow">'+d+'</span>'}).join('');for(var i=0;i<first;i++)h+='<span></span>';
+for(var d=1;d<=days;d++){var ds=iso(new Date(y,m,d)),ps=list.filter(function(p){return p.date===ds});
+h+='<button type="button" class="day'+(ds===td?' today':'')+(ds===cal.sel?' sel':'')+'" data-d="'+ds+'" aria-label="'+ds+', '+ps.length+' posts"><b>'+d+'</b>'+ps.slice(0,3).map(function(p){return'<em class="'+(p.ex?'ex':p.done?'done':'')+'">'+PF[p.platform].a+'</em>'}).join('')+'</button>'}
+$('calGrid').innerHTML=h;
+var sorted=list.slice().sort(function(a,b){return(a.done?1:0)-(b.done?1:0)||(a.date+a.time).localeCompare(b.date+b.time)});
+var due=posts.filter(function(p){return!p.done&&p.date<=td}).length;$('dueCount').textContent=posts.length?(due?due+' due':'Nothing due'):'Examples';
+$('postList').innerHTML=sorted.map(function(p){var f=PF[p.platform],st=p.ex?['','Example']:p.done?['done','Posted']:p.date<td?['late','Late']:p.date===td?['today','Today']:['','Planned'];
+var when=new Date(p.date+'T'+(p.time||'12:00')).toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+var viaBot=!p.ex&&p.platform==='youtube'&&!!S.bot,bn=viaBot?calNote(p):'';
+return'<div class="post"><div class="row" style="justify-content:space-between"><span class="when">'+esc(when)+'</span><span class="row">'+(viaBot?'<span class="tag">Bot posts it</span>':'')+'<span class="tag">'+f.n+'</span><span class="pill '+st[0]+'">'+st[1]+'</span></span></div>'+
+'<div class="ttl">'+esc(p.title)+'</div>'+(p.caption?'<div class="cap">'+esc(p.caption)+'</div>':'')+
+(p.ex?'':'<div class="row">'+(viaBot?'<button class="btn sm" type="button" data-copytext="'+esc(bn)+'">Copy bot note</button><a class="btn sm" href="'+esc(botLink(bn))+'" target="_blank" rel="noopener">Open bot</a>':
+(p.caption?'<button class="btn sm" type="button" data-copytext="'+esc(p.caption)+'">Copy text</button>':'')+'<a class="btn sm" href="'+f.u+'" target="_blank" rel="noopener">Open '+f.n+'</a>')+
+'<button class="btn sm" type="button" data-done="'+p.id+'">'+(p.done?'Not posted yet':'Mark posted')+'</button><button class="btn sm" type="button" data-del="'+p.id+'">Remove</button></div>')+'</div>'}).join('')}
+$('calPrev').addEventListener('click',function(){cal.m--;if(cal.m<0){cal.m=11;cal.y--}renderCal()});
+$('calNext').addEventListener('click',function(){cal.m++;if(cal.m>11){cal.m=0;cal.y++}renderCal()});
+$('calGrid').addEventListener('click',function(e){var b=e.target.closest('.day');if(!b)return;cal.sel=b.dataset.d;$('fDate').value=cal.sel;renderCal()});
+$('postList').addEventListener('click',function(e){var b=e.target.closest('[data-done],[data-del]');if(!b)return;
+if(b.dataset.del){var id=b.dataset.del;posts=posts.filter(function(p){return p.id!==id});cloudDel(id)}
+else{var p=posts.find(function(p){return p.id===b.dataset.done});if(p){p.done=!p.done;p.updated=Date.now();cloudSet(p)}}
+savePosts();renderCal()});
+$('postForm').addEventListener('submit',function(e){e.preventDefault();var t=$('fTitle').value.trim(),d=$('fDate').value;if(!t||!d){toast('Add a video name and a day.');return}
+var pf=[['fTT','tiktok'],['fIG','instagram'],['fFB','facebook'],['fYT','youtube']].filter(function(x){return $(x[0]).checked});if(!pf.length){toast('Pick at least one app.');return}
+pf.forEach(function(x){addPost({title:t,platform:x[1],date:d,time:$('fTime').value||'18:00',caption:$('fCap').value.trim()})});savePosts();$('fTitle').value='';$('fCap').value='';
+var dd=new Date(d+'T12:00');cal.y=dd.getFullYear();cal.m=dd.getMonth();cal.sel=d;renderCal();toast('Added to the calendar.')});
+$('bPlan').addEventListener('click',function(){var d=$('planDate').value,t=(S.post.title||'').trim()||'New video';if(!d){toast('Pick a post day first.');return}
+addPost({title:t,platform:'tiktok',date:d,time:'18:00',caption:S.post.tt});addPost({title:t,platform:'instagram',date:d,time:'18:00',caption:S.post.ig});
+addPost({title:t,platform:'facebook',date:d,time:'18:00',caption:S.post.ig});addPost({title:t,platform:'youtube',date:d,time:'12:00',caption:S.post.yt});
+savePosts();var dd=new Date(d+'T12:00');cal.y=dd.getFullYear();cal.m=dd.getMonth();cal.sel=d;renderCal();location.hash='calendar'});
+(async function(){try{var r=await Promise.all([cap('db'),cap('user')]),db=r[0],user=r[1];if(!db||!user)return;var id=await user.id();if(!id)return;
+var col=db.collection('data/users/'+id),snap=await col.get(),fresh=!(snap.metadata&&snap.metadata.fromCache),remote={};
+var hadSet=false;
+snap.docs.forEach(function(d){var v=d.data();if(v&&v.kind==='post'&&v.id)remote[v.id]=Object.assign({},v);
+if(v&&v.kind==='settings'){hadSet=true;if(!S.bot&&typeof v.bot==='string'&&BOTRE.test(v.bot)){S.bot=v.bot;saveS()}}});cloud=col;
+var hadRemote=hadSet||Object.keys(remote).length>0;
+if(S.bot&&!hadSet&&fresh)cloudSettings();
+var merged=[];posts.forEach(function(p){var r2=remote[p.id];if(r2){merged.push((r2.updated||0)>(p.updated||0)?r2:p);if((p.updated||0)>(r2.updated||0))cloudSet(p);delete remote[p.id]}
+else if(fresh&&synced.indexOf(p.id)>=0){/* removed on another device */}else{merged.push(p);if(fresh)cloudSet(p)}});
+Object.keys(remote).forEach(function(k){merged.push(remote[k]);if(synced.indexOf(k)<0)synced.push(k)});
+merged.forEach(function(p){delete p.kind});posts=merged;savePosts();renderCal();paintBot();if(hadRemote)$('calSync').textContent=SYNC_ON}catch(e){}})();
+
+/* ---------- posting bot: the owner's own Telegram bot. It posts to YouTube and can add captions from speech.
+The page cannot reach it directly, so it writes the note the bot understands and opens the chat. ---------- */
+var botDo='post',goTo=null,BOTRE=/^[A-Za-z][A-Za-z0-9_]{3,31}$/;
+function hasTalk(){return plan.some(function(p){return p.type==='talk'||p.type==='whole'})}
+function oneLine(s,max){return String(s||'').replace(/(?:https?:\/\/|www\.)\S+/gi,' ').replace(/\s+/g,' ').trim().slice(0,max)}
+function shopLink(s){var m=String(s||'').match(/https:\/\/(?:[a-z0-9-]+\.)*tiktok\.com\/[^\s<>"']+/i);return m?m[0].replace(/[.,;:!?)\]}'"]+$/,''):''}
+/* Posting note. The bot takes a first line "title: ..." as the exact title and reads a time from "post it YYYY-MM-DD HH:MM". */
+function postNote(o){var L=[],t=oneLine(o.title,100),a=oneLine(o.about,280),k=shopLink(o.about);
+if(t)L.push('title: '+t);if(o.date)L.push('post it '+o.date+' '+(o.time||'18:00'));if(a)L.push('about: '+a);if(k)L.push(k);
+var s=L.join('\n');return/^\/?edit/i.test(s)?'note: '+s:s}
+function botApp(){return S.format==='long'?'youtube':(S.botApp||'tiktok')}
+/* Caption note. Fixed words only: the bot reads these with word rules, and free text can be misread as settings. */
+function capsNote(){return'edit for '+PF[botApp()].n+', keep my pauses, captions '+(S.capPos==='mid'?'in the middle':'at the bottom')}
+function botLink(note){return S.bot?'https://t.me/'+S.bot+(note?'?text='+encodeURIComponent(note):''):''}
+function tooSoon(d,t){var w=new Date(d+'T'+(t||'18:00'));return isNaN(w)||w-Date.now()<15*60000}
+function calNote(p){return postNote({title:p.title,date:tooSoon(p.date,p.time)?'':p.date,time:p.time})}
+function cloudSettings(){if(cloud)cloud.doc('settings').set({kind:'settings',bot:S.bot||'',updated:Date.now()}).then(function(){$('calSync').textContent=SYNC_ON},function(){})}
+function pressed(id,v){$(id).querySelectorAll('button').forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.v===v))})}
+function paintBot(){var on=!!S.bot;
+$('botState').textContent=on?'Sending to @'+S.bot:'Not set up';$('botState').className='pill'+(on?' done':'');
+if(document.activeElement!==$('botName'))$('botName').value=on?'@'+S.bot:'';
+$('botNone').hidden=on;$('botUI').hidden=!on;$('botCapNeed').hidden=on;
+var capsOk=hasTalk()&&!(S.capMode==='type'&&cards.length);if(!capsOk&&botDo==='caps')botDo='post';
+$('gBotDo').querySelector('[data-v="caps"]').hidden=!capsOk;pressed('gBotDo',botDo);
+$('botPost').hidden=botDo!=='post';$('botCaps').hidden=botDo!=='caps';
+pressed('gBotWhen',S.botWhen);$('botPick').hidden=S.botWhen!=='pick';
+pressed('gBotApp',botApp());$('gBotApp').querySelectorAll('button').forEach(function(b){b.disabled=S.format==='long'&&b.dataset.v!=='youtube'});
+if(document.activeElement!==$('bTitle'))$('bTitle').value=S.post.title||'';
+var pick=botDo==='post'&&S.botWhen==='pick',soon=pick&&tooSoon($('bDate').value,$('bTime').value);
+var note=botDo==='caps'?capsNote():postNote({title:S.post.title,date:pick&&!soon?$('bDate').value:'',time:$('bTime').value,about:S.notes});
+$('botNote').textContent=note||'No note needed. The bot writes the title and picks the time.';
+$('bCopyNote').dataset.copytext=note;$('bOpenBot').href=botLink(note)||'#calendar';
+$('botAfter').textContent=botDo==='caps'?'The bot listens, puts your words on screen in time with your voice and sends the video back in a minute or two. Under it, tap Post it to YouTube, or save it for TikTok and Instagram.'
+:(soon?'That time is less than 15 minutes away, so the bot will use its next free time. ':'')+'The bot puts it on YouTube and messages you the time and the link. It writes the description from what you say. To take a video back, send the bot /cancel and the video number.'}
+$('gBotDo').addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;botDo=b.dataset.v;paintBot()});
+$('gBotWhen').addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;S.botWhen=b.dataset.v;saveS();paintBot()});
+$('gBotApp').addEventListener('click',function(e){var b=e.target.closest('button');if(!b||b.disabled)return;S.botApp=b.dataset.v;saveS();paintBot()});
+$('bTitle').addEventListener('input',function(e){S.post.title=e.target.value;$('pTitle').value=e.target.value;saveS();paintBot()});
+$('bDate').addEventListener('input',paintBot);$('bTime').addEventListener('input',paintBot);
+$('bBotSave').addEventListener('click',function(){var v=$('botName').value.trim().replace(/^https?:\/\/t\.me\//i,'').replace(/^@/,'').replace(/[\/?#].*$/,'');
+if(v&&!BOTRE.test(v)){toast('That is not a Telegram name. It looks like @MomsPosterBot.');return}
+var first=v&&!S.bot;S.bot=v;
+if(first&&S.capMode==='type'&&!S.script.short&&!S.script.long)S.capMode='bot';   /* nothing typed yet: let the bot write the captions */
+saveS();cloudSettings();$('botName').blur();paintAll();refresh();renderCal();toast(v?'Saved. Videos go to @'+v+'.':'Posting bot removed.')});
+document.addEventListener('click',function(e){var a=e.target.closest('[data-goto]');if(a)goTo=a.dataset.goto});
+
+/* ---------- start ---------- */
+var tm=new Date();tm.setDate(tm.getDate()+1);$('planDate').value=iso(tm);$('fDate').value=today();$('bDate').value=iso(tm);
+/* A link can carry the posting bot's name: .../?bot=Name sets it on this phone, so nobody has to type it. */
+try{var qb=(new URLSearchParams(location.search).get('bot')||'').replace(/^@/,'');
+if(qb&&BOTRE.test(qb)&&qb!==S.bot){if(!S.bot&&S.capMode==='type'&&!S.script.short&&!S.script.long)S.capMode='bot';S.bot=qb;saveS()}}catch(e){}
+paintAll();refresh();renderCal();route();
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(function(){if(!busy)idle()});
+})();
+</script>
+</body>
+</html>
