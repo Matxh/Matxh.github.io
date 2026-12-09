@@ -108,8 +108,17 @@ textarea{min-height:110px;resize:vertical}
 .clip canvas{width:100%;height:22px;display:block}
 .clip .acts{display:flex;flex-direction:column;gap:4px}
 .ic{width:36px;height:30px;border:1.5px solid var(--line);border-radius:8px;background:var(--card);cursor:pointer;font:500 14px/1 var(--mono)}
+.ck{display:grid;grid-template-columns:24px 1fr;gap:2px 8px;padding:9px 0;border-top:1px solid var(--line);font-size:15px}
+.ck .m{grid-row:1/3;font:700 17px/1.3 var(--mono);color:var(--mute)}.ck .m.ok{color:var(--ok)}.ck .m.no{color:var(--tally)}.ck .m.hm{color:var(--fast)}.ck span:last-child{overflow-wrap:anywhere}
 .say{display:flex;flex-direction:column;gap:4px;margin-top:4px}.say .lab{font-size:13px}.say input{padding:8px 10px}
 </style>
+<div class="card" id="checkCard" hidden>
+<h2>Phone check</h2>
+<p>This checks that this phone can make videos and hear your clips. It takes about a minute. The first time it downloads about 50 MB, so use Wi-Fi, and keep this screen open.</p>
+<button class="btn go big" id="bCheck" type="button">Start the check</button>
+<div id="checkOut" role="status"></div>
+<button class="btn" id="bCheckCopy" type="button" hidden>Copy the results</button>
+</div>
 <section class="view" id="v-footage">
 <div class="card">
 <h2>Pick your footage</h2>
@@ -466,7 +475,8 @@ HEAR.w=w;return w}
 function hearAsk(audio,at){return new Promise(function(res,rej){var id=++HEAR.seq,w=hearWorker();
 HEAR.wait[id]={res:res,rej:rej,to:setTimeout(function(){delete HEAR.wait[id];rej({stage:HEAR.ready?'run':'load',message:'timeout'})},HEAR.ready?180000:900000)};
 w.postMessage({type:'run',id:id,at:at,audio:audio},[audio.buffer])})}
-async function pcm16(c){var buf=await c.file.arrayBuffer(),OC=window.OfflineAudioContext||window.webkitOfflineAudioContext,oc;
+async function pcm16(c){return pcmOf(await c.file.arrayBuffer())}
+async function pcmOf(buf){var OC=window.OfflineAudioContext||window.webkitOfflineAudioContext,oc;
 try{oc=new OC(1,2,16000)}catch(e){oc=new OC(1,2,22050)}
 var ab=await new Promise(function(res,rej){var q=oc.decodeAudioData(buf,res,rej);if(q&&q.catch)q.catch(rej)});buf=null;
 var d=ab.getChannelData(0),sr=ab.sampleRate;if(sr===16000)return d;
@@ -516,7 +526,57 @@ function hearBtn(c){if(!toks(c.say).length||HEAR.busy||!clips.some(hearable)||!c
 if(c.ps.k==='skip')return'retry';if(c.ps.k!=='wait')return'';return(HEAR.stuck||HEAR.err)?'retry':HEAR.on?'':'get'}
 function paintRows(){document.querySelectorAll('#clipList [data-ps]').forEach(function(el){var c=clips.find(function(c){return c.id==el.dataset.ps});if(!c)return;el.textContent=popNote(c);
 var b=el.parentNode.querySelector('[data-hear]'),k=hearBtn(c);if(b){b.hidden=!k;if(k){b.dataset.hear=k;b.textContent=k==='retry'?'Try listening again':'Get the listening tool'}}})}
-function paintHear(){paintRows();if(!busy)idle()}
+function paintHear(){paintRows();if(!busy)idle();if(ckOn){ckLive=HEAR.ready?'Listening to a test clip…':'Getting the listening tool…'+(HEAR.pct?' '+HEAR.pct+'%':'');ckPaint()}}
+
+/* ---------- phone check: the address ends in ?check=1 ---------- */
+/* One tap tells whether this phone can do the two hard things: record a video and hear a clip. The results can be copied
+and sent on, so a problem can be found without anyone having to describe it. What was learned is kept, so if the page
+dies half way (a phone out of memory just reloads it), the next visit says where it stopped. */
+var CHECK=/[?&]check=1(&|$)/.test(location.search),CK='cr.check.v1',ckLines=[],ckLive='',ckOn=false;
+function phoneName(){var u=navigator.userAgent,m;
+if((m=/iPhone OS (\d+)[._](\d+)/.exec(u)))return'iPhone, iOS '+m[1]+'.'+m[2]+(/CriOS/.test(u)?', Chrome':/FxiOS/.test(u)?', Firefox':/Version\/[\d.]+.*Safari/.test(u)?', Safari':', inside another app (open it in Safari instead)');
+if(/iPad/.test(u)||(/Macintosh/.test(u)&&navigator.maxTouchPoints>1))return'iPad, Safari '+((/Version\/([\d.]+)/.exec(u)||[])[1]||'');
+if((m=/Android (\d+)/.exec(u)))return'Android '+m[1]+((m=/Chrome\/(\d+)/.exec(u))?', Chrome '+m[1]:'');
+return(/Windows/.test(u)?'Windows':/Macintosh/.test(u)?'Mac':/Linux/.test(u)?'Linux':'Computer')+((m=/Edg\/(\d+)/.exec(u))?', Edge '+m[1]:(m=/Chrome\/(\d+)/.exec(u))?', Chrome '+m[1]:(m=/Version\/([\d.]+).*Safari/.exec(u))?', Safari '+m[1]:(m=/Firefox\/(\d+)/.exec(u))?', Firefox '+m[1]:'')}
+function ckPaint(){var mk={'true':['✓','ok'],'false':['✗','no'],'null':['!','hm']};
+$('checkOut').innerHTML=ckLines.map(function(l){var m=mk[String(l.ok)]||['•',''];return'<div class="ck"><span class="m '+m[1]+'">'+m[0]+'</span><b>'+esc(l.k)+'</b><span>'+esc(l.t)+'</span></div>'}).join('')+
+(ckLive?'<div class="ck"><span class="m">…</span><b>'+esc(ckLive)+'</b><span></span></div>':'')}
+function ckText(){return['Cutting Room phone check, '+new Date().toLocaleString()].concat(ckLines.map(function(l){return(l.ok===true?'OK   ':l.ok===false?'FAIL ':l.ok===null?'NOTE ':'     ')+l.k+': '+l.t})).join('\n')}
+function ckSave(step){LS.set(CK,{step:step,at:Date.now(),lines:ckLines})}
+async function ckVideo(){var mime=pickMime();if(!mime)return{k:'Making a video',ok:false,t:'This browser cannot record video.'};
+try{var c=document.createElement('canvas');c.width=360;c.height=640;var x=c.getContext('2d'),n=0,AC=window.AudioContext||window.webkitAudioContext,ac=new AC();try{await ac.resume()}catch(e){}
+var osc=ac.createOscillator(),g=ac.createGain(),d=ac.createMediaStreamDestination();g.gain.value=.02;osc.connect(g);g.connect(d);osc.start();
+var rec=new MediaRecorder(new MediaStream(c.captureStream(30).getVideoTracks().concat(d.stream.getAudioTracks())),{mimeType:mime,videoBitsPerSecond:2e6}),chunks=[];
+rec.ondataavailable=function(e){if(e.data&&e.data.size)chunks.push(e.data)};rec.start(500);var t0=performance.now();
+while(performance.now()-t0<2500){x.fillStyle=n%2?'#203050':'#304060';x.fillRect(0,0,360,640);x.fillStyle='#fff';x.fillRect((n*9)%320,300,40,40);n++;await Promise.race([raf(),sleep(250)])}
+await new Promise(function(r){rec.onstop=r;try{rec.stop()}catch(e){r()}});try{osc.stop();ac.close()}catch(e){}
+var type=(rec.mimeType||mime),blob=new Blob(chunks,{type:type.split(';')[0]}),fps=Math.min(60,Math.round(n/2.5));
+if(!blob.size)return{k:'Making a video',ok:false,t:'The test recording came out empty.'};
+var good=/mp4/.test(type)&&!/vp0?[89]|av01/i.test(type);
+return{k:'Making a video',ok:good&&fps>=24?true:null,t:(good?'Records the kind of mp4 TikTok and Instagram take':'Records '+type.split(';')[0]+', which TikTok and Instagram may not take')+'. Draws '+fps+' pictures a second'+(fps<24?', which is slow: videos may look choppy.':'.')}
+}catch(e){return{k:'Making a video',ok:false,t:'Recording failed: '+String((e&&e.message)||e).slice(0,140)}}}
+async function ckHear(){var st='load';ckOn=true;
+try{var r=await fetch(new URL('tf/sample.wav',location.href));if(!r.ok)throw{stage:'load',message:'test clip answered '+r.status};
+var pcm=await pcmOf(await r.arrayBuffer()),a=performance.now();await hearAsk(pcm.slice(0),0);var b=performance.now();st='run';
+var r2=await hearAsk(pcm.slice(0),0),c=performance.now(),ws=(r2.words||[]).map(function(w){return{w:String(w.w||'').trim(),s:w.s}}).filter(function(w){return w.w});
+var text=ws.map(function(w){return w.w}).join(' ').replace(/[.\s]+$/,''),hw=wtoks(text),hit=['lavender','hand','cream'].filter(function(n){return hw.some(function(h){return sim(n,h)>=.75})}).length;
+var cr=ws.filter(function(w){return sim('cream',wtoks(w.w)[0]||'')>=.75})[0],tm=cr&&typeof cr.s==='number'?cr.s:-1,timed=tm>=CK_CREAM[0]&&tm<=CK_CREAM[1],sec=(c-b)/1000,load=Math.max(0,(b-a-(c-b))/1000);
+return{k:'Listening',ok:hit>=2?(timed?true:null):false,t:'Heard “'+text.slice(0,90)+'”'+(hit>=2?'. ':', but the clip says “this is my lavender hand cream”. ')+
+(hit>=2?(timed?'Word timing is right. ':'Word timing looks off (cream at '+tm.toFixed(1)+' s). '):'')+'Tool ready in '+Math.round(load)+' s. Listening took '+sec.toFixed(1)+' s, so about '+Math.max(1,Math.round(sec*60/WIN_SEC))+' s for each minute of talking.'}
+}catch(e){return{k:'Listening',ok:false,t:'Did not work while '+(((e&&e.stage)||st)==='load'?'getting the tool':'listening')+': '+String((e&&e.message)||e).slice(0,180)}}
+finally{ckOn=false;if(HEAR.w){try{HEAR.w.terminate()}catch(x){}HEAR.w=null;HEAR.ready=false;HEAR.pct=0}}}
+var CK_CREAM=[1.1,2.7];   /* when "cream" is really said in tf/sample.wav, give or take */
+async function runCheck(){if(busy||HEAR.busy){toast('Wait until the page has finished what it is doing.');return}
+$('bCheck').disabled=true;$('bCheckCopy').hidden=true;
+ckLines=[{k:'This phone',t:phoneName()+', screen '+screen.width+'×'+screen.height+'.'}];ckLive='Making a short test video…';ckPaint();ckSave('making a test video');
+ckLines.push(await ckVideo());
+var sh=false;try{sh=!!(navigator.canShare&&navigator.canShare({files:[new File([new Blob(['x'],{type:'video/mp4'})],'t.mp4',{type:'video/mp4'})]}))}catch(e){}
+ckLines.push({k:'Saving',ok:sh?true:null,t:sh?'The share sheet takes videos, so Save Video works.':'No share sheet for videos in this browser. Videos save as a download instead.'});
+ckLive='Getting the listening tool…';ckPaint();ckSave('listening');hearLS.run=Date.now();LS.set(HK,hearLS);
+var h=await ckHear();ckLines.push(h);delete hearLS.run;if(h.ok!==false){hearLS.ok=1;HEAR.on=true;HEAR.stuck=false;HEAR.err=''}LS.set(HK,hearLS);
+var bad=ckLines.filter(function(l){return l.ok===false}).length,hm=ckLines.filter(function(l){return l.ok===null}).length;
+ckLines.push(bad?{k:'Something did not pass',ok:false,t:'Copy the results and send them to whoever gave you this link.'}:{k:'This phone is ready',ok:true,t:hm?'It works here. See the notes marked ! above.':'Everything the app needs works here.'});
+ckLive='';ckPaint();ckSave('done');$('bCheck').disabled=false;$('bCheck').textContent='Run it again';$('bCheckCopy').hidden=false;refresh()}
 
 /* ---------- views ---------- */
 var VIEWS=['footage','edit','captions','calendar'];
@@ -964,6 +1024,12 @@ var tm=new Date();tm.setDate(tm.getDate()+1);$('planDate').value=iso(tm);$('fDat
 /* A link can carry the posting bot's name: .../?bot=Name sets it on this phone, so nobody has to type it. */
 try{var qb=(new URLSearchParams(location.search).get('bot')||'').replace(/^@/,'');
 if(qb&&BOTRE.test(qb)&&qb!==S.bot){if(!S.bot&&S.capMode==='type'&&!S.script.short&&!S.script.long)S.capMode='bot';S.bot=qb;saveS()}}catch(e){}
+if(CHECK){$('checkCard').hidden=false;var ckPrev=LS.get(CK,null);
+if(ckPrev&&ckPrev.lines&&ckPrev.lines.length){ckLines=ckPrev.lines.slice();
+if(ckPrev.step!=='done')ckLines.push({k:'Last time',ok:false,t:'The page stopped while '+ckPrev.step+'. That usually means the phone ran out of memory.'});
+ckPaint();$('bCheckCopy').hidden=false;$('bCheck').textContent='Run it again'}
+$('bCheck').addEventListener('click',runCheck);
+$('bCheckCopy').addEventListener('click',function(){var t=ckText();try{navigator.clipboard.writeText(t).then(function(){toast('Copied. Paste it into a message.')},function(){toast('Copying is blocked here. Take a screenshot instead.')})}catch(e){toast('Copying is blocked here. Take a screenshot instead.')}})}
 paintAll();refresh();renderCal();route();
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(function(){if(!busy)idle()});
 })();
