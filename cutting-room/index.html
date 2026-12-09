@@ -493,7 +493,7 @@ group('gLen','len',1);group('gQuiet','quiet');group('gRate','rate',1);group('gFi
 $('pause').addEventListener('input',function(e){S.pause=+e.target.value;$('pauseV').textContent=S.pause.toFixed(1);saveS();refresh()});
 $('script').addEventListener('input',function(e){S.script[S.format]=e.target.value;saveS();refresh()});
 $('notes').value=S.notes||'';$('notes').addEventListener('input',function(e){S.notes=e.target.value;saveS();paintBot()});
-[['pTitle','title'],['pTT','tt'],['pIG','ig'],['pYT','yt']].forEach(function(p){$(p[0]).value=S.post[p[1]]||'';$(p[0]).addEventListener('input',function(e){S.post[p[1]]=e.target.value;saveS();if(p[1]==='title')paintBot()})});
+[['pTitle','title'],['pTT','tt'],['pIG','ig'],['pYT','yt']].forEach(function(p){$(p[0]).value=S.post[p[1]]||'';$(p[0]).addEventListener('input',function(e){S.post[p[1]]=e.target.value;saveS();if(p[1]==='title')paintBot();paintWrite()})});
 
 /* ---------- render engine ---------- */
 var cv=$('cv'),ctx=cv.getContext('2d'),vid=$('rv'),W=720,H=1280,actx,srcNode,gain,dest;
@@ -623,7 +623,8 @@ function askMode(){return sample?'host':STANDALONE&&apiKey?'key':STANDALONE?'fre
 function canAsk(){return askMode()!=='none'}
 var keyOpen=false;   /* the key field stays tucked away until someone asks for it */
 function paintAsk(){var needKey=STANDALONE&&!apiKey,am=askMode();$('bWrite').hidden=!canAsk();$('bKeyShow').hidden=!needKey||keyOpen;$('keyBox').hidden=!(needKey&&keyOpen);$('keyState').hidden=!(STANDALONE&&!!apiKey);
-$('writeNote').textContent=am==='free'?'Uses a free public AI service (Pollinations). It gets your notes and script, never your photos or video. It can be slow or busy, so read what it writes.':am==='none'?'Caption writing is not available in this view, so type your post text below.':'Sends your notes, your script and up to 4 still frames from your clips to Claude, which writes a version for each app.'}
+$('writeNote').textContent=am==='free'?'Uses a free public AI service (Pollinations). It gets your notes and script, never your photos or video. It writes once every 45 seconds. Read what it writes before you post.':am==='none'?'Caption writing is not available in this view, so type your post text below.':'Sends your notes, your script and up to 4 still frames from your clips to Claude, which writes a version for each app.';
+paintWrite()}
 $('bKeyShow').addEventListener('click',function(){keyOpen=true;paintAsk();$('apiKey').focus()});
 cap('sample').then(function(s){sample=s;paintAsk()});
 $('bKeySave').addEventListener('click',function(){var v=$('apiKey').value.trim();if(!/^sk-ant-\S{20,}$/.test(v)){toast('That does not look like a Claude API key. It starts with sk-ant-');return}
@@ -638,27 +639,40 @@ body:JSON.stringify({model:'claude-haiku-5-5',max_tokens:900,messages:[{role:'us
 if(!r.ok){var m='';try{var j=await r.json();m=String(j&&j.error&&j.error.message||'')}catch(e){}
 throw{code:r.status===401?(/^CORS/i.test(m)?'no_browser':'bad_key'):r.status===429?'rate_limited':'http'}}
 var d=await r.json();return(d.content||[]).filter(function(c){return c.type==='text'}).map(function(c){return c.text}).join('')}
-/* Free path: Pollinations' keyless text endpoint. Text only, best effort; one request per IP every 45 seconds or so. */
+/* Free path: Pollinations' keyless text endpoint. Text only, best effort. It gives one new reply every 45 seconds per IP
+address and answers 402 with the seconds left; a request it has seen before gets the same stored reply back. */
 async function askFree(prompt){var ac=new AbortController(),to=setTimeout(function(){ac.abort()},70000);
 try{var r=await fetch('https://text.pollinations.ai/',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({messages:[{role:'user',content:prompt}]}),signal:ac.signal});
-if(r.status===402||r.status===429)throw{code:'busy'};if(!r.ok)throw{code:'http'};return await r.text()}
+if(r.status===402||r.status===429){var w=0;try{w=+((await r.text()).match(/wait (\d{1,3}) second/i)||[])[1]||0}catch(x){}throw{code:'busy',wait:w}}
+if(!r.ok)throw{code:'http'};return await r.text()}
 catch(e){throw e&&e.code?e:{code:e&&e.name==='AbortError'?'slow':'net'}}finally{clearTimeout(to)}}
 /* A free service may add a link of its own; keep only links she typed herself. */
 function ownLinks(t){return String(t||'').replace(/(?:https?:\/\/|www\.)\S+/gi,function(u){return(S.notes||'').indexOf(u)>=0?u:''}).replace(/[ \t]{2,}/g,' ').trim()}
+/* Every tap asks for a different take, so a second tap never comes back with the same words. The free service's
+45-second gap shows as a countdown on the button instead of an error. */
+var TAKES=['Start with the most useful thing in it.','Start with who it is for.','Start with a small personal moment.','Start with what people get out of it.','Start with a question people often ask.'];
+var FREE_GAP=46,writing=false,freeUntil=0,freeT=null;
+function hasPost(){return!!(S.post.title||S.post.tt||S.post.ig||S.post.yt)}
+function paintWrite(){if(writing)return;var b=$('bWrite'),left=Math.ceil((freeUntil-Date.now())/1000);
+if(askMode()==='free'&&left>0){b.disabled=true;b.textContent=(hasPost()?'New version in ':'Try again in ')+left+'s';if(!freeT)freeT=setInterval(paintWrite,500);return}
+if(freeT){clearInterval(freeT);freeT=null}b.disabled=false;b.textContent=hasPost()?'Write a new version':'Write my post text'}
 paintAsk();
-$('bWrite').addEventListener('click',async function(){if(!canAsk())return;var b=$('bWrite'),am=askMode();b.disabled=true;b.textContent='Writing…';
+$('bWrite').addEventListener('click',async function(){var b=$('bWrite'),am=askMode();if(am==='none'||writing||(am==='free'&&freeUntil>Date.now()))return;
+writing=true;b.disabled=true;b.textContent='Writing…';S.drafts=(S.drafts||0)+1;saveS();
 var prompt='You write social media post text for a small creator. Use her notes'+(am==='free'?' and her script':', her script and the attached still frames from her video')+'. Write in a warm, plain voice, first person, no hype words, at most one emoji per post.\n\nNOTES:\n'+(S.notes||'(none)')+'\n\nSCRIPT:\n'+((S.script.long||S.script.short||'(none)').slice(0,3000))+
+'\n\nThis is take '+S.drafts+(S.drafts>1?', so word it differently from the other takes. ':'. ')+TAKES[S.drafts%TAKES.length]+
 '\n\nReply with JSON only, no other text, in this shape: {"title":"max 60 characters","tiktok":"one or two short lines then 4 hashtags","instagram":"two or three short sentences, a call to action, then 8 hashtags; also used on Facebook","youtube":"a two or three sentence description then 3 hashtags"}';
 try{var o,thumbs=clips.map(function(c){return c.thumbBlob}).filter(Boolean).slice(0,4);
 if(am==='host'){var imgs=[];try{var lim=await sample.limits();if(lim&&lim.images)imgs=thumbs}catch(e){}
 var opts=imgs.length?{images:imgs}:{};
 if(typeof sample.json==='function')o=await sample.json(prompt,opts);else{var r=await sample(prompt,opts);o=parseObj(r.text)}}
 else if(am==='key')o=parseObj(await askApi(prompt,thumbs));
-else o=parseObj(await askFree(prompt));
+else{var raw=await askFree(prompt);freeUntil=Date.now()+FREE_GAP*1000;o=parseObj(raw)}
 o=o||{};if(!o.title&&!o.tiktok&&!o.instagram&&!o.youtube)throw{code:'empty'};S.post={title:ownLinks(o.title),tt:ownLinks(o.tiktok),ig:ownLinks(o.instagram),yt:ownLinks(o.youtube)};saveS();
 $('pTitle').value=S.post.title;$('pTT').value=S.post.tt;$('pIG').value=S.post.ig;$('pYT').value=S.post.yt;toast('Post text written. Read it over and change anything.')}
-catch(e){var c=e&&e.code;toast(c==='rate_limited'?'Too many requests. Wait a minute and try again.':c==='not_granted'?'Caption writing was not allowed.':c==='bad_key'?'Claude did not accept that key. Remove it and add a working one.':c==='no_browser'?'That Claude account does not allow calls from a web page.':c==='busy'?'The free AI is busy. Wait a minute and try again.':c==='slow'?'The free AI took too long. Try again.':c==='net'?'Could not reach the AI service. Check your connection and try again.':'Could not write the post text. Try again.')}
-b.disabled=false;b.textContent='Write my post text'});
+catch(e){var c=e&&e.code;if(c==='busy')freeUntil=Date.now()+(Math.min(60,e.wait||45)+1)*1000;
+toast(c==='rate_limited'?'Too many requests. Wait a minute and try again.':c==='not_granted'?'Caption writing was not allowed.':c==='bad_key'?'Claude did not accept that key. Remove it and add a working one.':c==='no_browser'?'That Claude account does not allow calls from a web page.':c==='busy'?'The free AI writes once every 45 seconds. The button counts down until it is ready.':c==='slow'?'The free AI took too long. Try again.':c==='net'?'Could not reach the AI service. Check your connection and try again.':'Could not write the post text. Try again.')}
+writing=false;paintWrite()});
 document.addEventListener('click',function(e){var b=e.target.closest('[data-copy],[data-copytext]');if(!b)return;var text=b.dataset.copy?$(b.dataset.copy).value:b.dataset.copytext;
 if(!text){toast('Nothing to copy yet.');return}
 try{navigator.clipboard.writeText(text).then(function(){toast('Copied.')},function(){fallbackCopy(b,text)})}catch(err){fallbackCopy(b,text)}});
@@ -755,7 +769,7 @@ $('botAfter').textContent=botDo==='caps'?'The bot listens, puts your words on sc
 $('gBotDo').addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;botDo=b.dataset.v;paintBot()});
 $('gBotWhen').addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;S.botWhen=b.dataset.v;saveS();paintBot()});
 $('gBotApp').addEventListener('click',function(e){var b=e.target.closest('button');if(!b||b.disabled)return;S.botApp=b.dataset.v;saveS();paintBot()});
-$('bTitle').addEventListener('input',function(e){S.post.title=e.target.value;$('pTitle').value=e.target.value;saveS();paintBot()});
+$('bTitle').addEventListener('input',function(e){S.post.title=e.target.value;$('pTitle').value=e.target.value;saveS();paintBot();paintWrite()});
 $('bDate').addEventListener('input',paintBot);$('bTime').addEventListener('input',paintBot);
 $('bBotSave').addEventListener('click',function(){var v=$('botName').value.trim().replace(/^https?:\/\/t\.me\//i,'').replace(/^@/,'').replace(/[\/?#].*$/,'');
 if(v&&!BOTRE.test(v)){toast('That is not a Telegram name. It looks like @MomsPosterBot.');return}
