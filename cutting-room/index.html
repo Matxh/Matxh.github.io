@@ -377,7 +377,7 @@ var PHOTO_SEC=3,MAX_SCAN=140*1024*1024;
 moment, the page listens to the clips with a small speech model that runs on this phone (tf/listen.js), so nothing is
 uploaded. If the name is never heard, or listening is not possible here, the photo goes back to a 3-second shot. */
 var HK='cr.listen.v1',POP_SEC=4,POP_MIN=1.6,WIN_SEC=26,hearLS=LS.get(HK,{});
-var LISTEN_ON=/[?&]listen=1(&|$)/.test(location.search);   /* while it is being tried out: only when the address says ?listen=1 */
+var LISTEN_ON=!/[?&]listen=0(&|$)/.test(location.search);   /* on, unless the address says ?listen=0 */
 var HEAR={can:STANDALONE&&LISTEN_ON&&!!window.Worker&&typeof WebAssembly==='object',on:!!hearLS.ok,stuck:!!hearLS.run,w:null,ready:false,busy:false,pct:0,err:'',skip:false,seq:0,wait:{}};
 var pops=[],popsLive=[],renderLater=false,sayT=null;
 var sleep=function(ms){return new Promise(function(r){setTimeout(r,ms)})};
@@ -494,6 +494,7 @@ while(busy)await sleep(300);
 if(clips.indexOf(c)<0){cur=null;continue}
 addWords(c,w,res.words||[]);c.wi++;refresh()}
 }catch(e){HEAR.err=(e&&e.stage)||'run';if(HEAR.w&&HEAR.err==='load'){try{HEAR.w.terminate()}catch(x){}HEAR.w=null;HEAR.ready=false}}
+if(HEAR.w&&!Object.keys(HEAR.wait).length){try{HEAR.w.terminate()}catch(x){}HEAR.w=null;HEAR.ready=false;HEAR.pct=0}   /* give the memory back: making the video needs it */
 HEAR.busy=false;delete hearLS.run;LS.set(HK,hearLS);refresh()}
 
 /* what she reads under a named photo */
@@ -503,11 +504,11 @@ if(ps.k==='pop')return'Pops up at '+tc(ps.a)+', when you say “'+ps.said+'”.'
 if(ps.k==='skip')return'Not listened for.'+own;
 if(ps.k==='cut')return'You say '+q+' in a part that is not in this cut.'+own;
 if(ps.k==='room')return'There is no room left in this video for it.'+own;
-if(ps.k==='none')return'Did not hear '+q+' in your clips.'+own+' Type the words the way you say them out loud.';
+if(ps.k==='none')return'Did not hear '+q+' in your clips.'+own+' Type the words the way you say them out loud. It understands English only.';
 if(!clips.some(hearable))return clips.some(function(v){return v.kind==='video'&&(v.an==='wait'||v.an==='scan')})?'Reading your clips…':'Add a video where you say '+q+'.';
 if(HEAR.err)return'Listening did not work on this phone.'+own;
 if(HEAR.stuck)return'Listening did not finish last time, so it is paused.'+own;
-if(!HEAR.on)return'To find where you say '+q+', this phone needs a listening tool: a one-time download of about 45 MB, so Wi-Fi is best. Your video stays on this phone.';
+if(!HEAR.on)return'To find where you say '+q+', this phone needs a listening tool: a one-time download of about 50 MB, so Wi-Fi is best. Your video stays on this phone.';
 if(!HEAR.busy)return'Waiting to listen…';
 if(!HEAR.ready)return'Getting the listening tool…'+(HEAR.pct?' '+HEAR.pct+'%':'');
 var h=hearCount();return'Listening for '+q+'… part '+Math.min(h[0]+1,h[1])+' of '+h[1]+'.'}
