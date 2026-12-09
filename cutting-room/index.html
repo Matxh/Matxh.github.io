@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cutting Room</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src https://api.anthropic.com; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#1B1630">
 <meta name="mobile-web-app-capable" content="yes">
@@ -78,7 +79,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .seg button[aria-pressed="true"]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
 .field{display:flex;flex-direction:column;gap:6px;min-width:0}
 .field>label,.lab{font-weight:600;font-size:14px}
-input[type=text],input[type=date],input[type=time],textarea{width:100%;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--paper);font-size:16px}
+input[type=text],input[type=password],input[type=date],input[type=time],textarea{width:100%;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--paper);font-size:16px}
 textarea{min-height:110px;resize:vertical}
 .tag{font:500 11px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;padding:4px 7px;border-radius:5px;border:1px solid var(--line);color:var(--mute);white-space:nowrap}
 .tag.ex{border-style:dashed}
@@ -271,6 +272,12 @@ input[type=range]{width:100%;accent-color:var(--tally)}
 <textarea id="notes" style="min-height:76px" placeholder="Product name, the offer, who it is for, where to buy"></textarea></div>
 <button class="btn go" id="bWrite" type="button" hidden>Write my post text</button>
 <p class="mute" id="writeNote">Sends your notes, your script and up to 4 still frames from your clips to Claude, which writes a version for each app.</p>
+<div class="field" id="keyBox" hidden>
+<label for="apiKey">Claude API key</label>
+<div class="row"><input id="apiKey" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="sk-ant-..." style="flex:1 1 200px"><button class="btn" id="bKeySave" type="button">Save</button></div>
+<p class="mute">With a key, Claude writes your post text. The key is kept on this phone and sent only to Anthropic. Each use is billed to that key's account.</p>
+</div>
+<div class="row" id="keyState" hidden><span class="tag">Claude key saved on this phone</span><button class="btn sm" id="bKeyDel" type="button">Remove key</button></div>
 <div class="field"><label for="pTitle">Title</label><input id="pTitle" type="text"></div>
 <div class="field"><div class="row" style="justify-content:space-between"><label for="pTT">TikTok</label><button class="btn sm" type="button" data-copy="pTT">Copy</button></div><textarea id="pTT" style="min-height:76px"></textarea></div>
 <div class="field"><div class="row" style="justify-content:space-between"><label for="pIG">Instagram and Facebook</label><button class="btn sm" type="button" data-copy="pIG">Copy</button></div><textarea id="pIG"></textarea></div>
@@ -607,16 +614,37 @@ var b;try{b=dataBlob(cv.toDataURL('image/jpeg',.92),'image/jpeg')}catch(e){toast
 saveOut(b,'cover-'+stamp()+'.jpg','image/jpeg').then(function(){toast('Cover saved.')},function(e){toast(saveErr(e))})});
 
 /* ---------- post text ---------- */
-var ask=null;cap('sample').then(function(s){ask=s;$('bWrite').hidden=!s;if(!s)$('writeNote').textContent=STANDALONE?'Type the post text for each app below.':'Caption writing is not available in this view, so type your post text below.'});
-$('bWrite').addEventListener('click',async function(){if(!ask)return;var b=$('bWrite');b.disabled=true;b.textContent='Writing…';
+/* Claude writes the post text in one of two ways: through the Claude host when the page runs inside Claude, or, on its
+own web address, straight to Anthropic's API with a key the owner types in. That key is kept in this browser only. */
+var sample=null,KEYK='cr.claudeKey.v1',apiKey='';try{apiKey=localStorage.getItem(KEYK)||''}catch(e){}
+function canAsk(){return!!sample||(STANDALONE&&!!apiKey)}
+function paintAsk(){$('bWrite').hidden=!canAsk();$('keyBox').hidden=!(STANDALONE&&!apiKey);$('keyState').hidden=!(STANDALONE&&!!apiKey);
+$('writeNote').textContent=canAsk()?'Sends your notes, your script and up to 4 still frames from your clips to Claude, which writes a version for each app.':STANDALONE?'Type the post text for each app below. Or add a Claude API key and Claude writes it.':'Caption writing is not available in this view, so type your post text below.'}
+cap('sample').then(function(s){sample=s;paintAsk()});
+$('bKeySave').addEventListener('click',function(){var v=$('apiKey').value.trim();if(!/^sk-ant-\S{20,}$/.test(v)){toast('That does not look like a Claude API key. It starts with sk-ant-');return}
+apiKey=v;try{localStorage.setItem(KEYK,v)}catch(e){}$('apiKey').value='';paintAsk();toast('Key saved on this phone.')});
+$('bKeyDel').addEventListener('click',function(){apiKey='';try{localStorage.removeItem(KEYK)}catch(e){}paintAsk();toast('Key removed from this phone.')});
+function b64(blob){return new Promise(function(res,rej){var r=new FileReader();r.onload=function(){res(String(r.result).split(',')[1])};r.onerror=rej;r.readAsDataURL(blob)})}
+function parseObj(t){try{return JSON.parse((String(t||'').match(/\{[\s\S]*\}/)||['{}'])[0])}catch(e){return{}}}
+async function askApi(prompt,imgs){var content=[];for(var i=0;i<imgs.length;i++)content.push({type:'image',source:{type:'base64',media_type:'image/jpeg',data:await b64(imgs[i])}});
+content.push({type:'text',text:prompt});
+var r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':apiKey,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
+body:JSON.stringify({model:'claude-haiku-5-5',max_tokens:900,messages:[{role:'user',content:content}]})});
+if(!r.ok){var m='';try{var j=await r.json();m=String(j&&j.error&&j.error.message||'')}catch(e){}
+throw{code:r.status===401?(/^CORS/i.test(m)?'no_browser':'bad_key'):r.status===429?'rate_limited':'http'}}
+var d=await r.json();return(d.content||[]).filter(function(c){return c.type==='text'}).map(function(c){return c.text}).join('')}
+paintAsk();
+$('bWrite').addEventListener('click',async function(){if(!canAsk())return;var b=$('bWrite');b.disabled=true;b.textContent='Writing…';
 var prompt='You write social media post text for a small creator. Use her notes, her script and the attached still frames from her video. Write in a warm, plain voice, first person, no hype words, at most one emoji per post.\n\nNOTES:\n'+(S.notes||'(none)')+'\n\nSCRIPT:\n'+((S.script.long||S.script.short||'(none)').slice(0,3000))+
 '\n\nReply with JSON only, no other text, in this shape: {"title":"max 60 characters","tiktok":"one or two short lines then 4 hashtags","instagram":"two or three short sentences, a call to action, then 8 hashtags; also used on Facebook","youtube":"a two or three sentence description then 3 hashtags"}';
-try{var imgs=[];try{var lim=await ask.limits();if(lim&&lim.images)imgs=clips.map(function(c){return c.thumbBlob}).filter(Boolean).slice(0,4)}catch(e){}
-var opts=imgs.length?{images:imgs}:{},o;
-if(typeof ask.json==='function')o=await ask.json(prompt,opts);else{var r=await ask(prompt,opts);o=JSON.parse((r.text.match(/\{[\s\S]*\}/)||['{}'])[0])}
-o=o||{};S.post={title:String(o.title||''),tt:String(o.tiktok||''),ig:String(o.instagram||''),yt:String(o.youtube||'')};saveS();
+try{var o,thumbs=clips.map(function(c){return c.thumbBlob}).filter(Boolean).slice(0,4);
+if(sample){var imgs=[];try{var lim=await sample.limits();if(lim&&lim.images)imgs=thumbs}catch(e){}
+var opts=imgs.length?{images:imgs}:{};
+if(typeof sample.json==='function')o=await sample.json(prompt,opts);else{var r=await sample(prompt,opts);o=parseObj(r.text)}}
+else o=parseObj(await askApi(prompt,thumbs));
+o=o||{};if(!o.title&&!o.tiktok&&!o.instagram&&!o.youtube)throw{code:'empty'};S.post={title:String(o.title||''),tt:String(o.tiktok||''),ig:String(o.instagram||''),yt:String(o.youtube||'')};saveS();
 $('pTitle').value=S.post.title;$('pTT').value=S.post.tt;$('pIG').value=S.post.ig;$('pYT').value=S.post.yt;toast('Post text written. Read it over and change anything.')}
-catch(e){toast(e&&e.code==='rate_limited'?'Too many requests. Wait a minute and try again.':e&&e.code==='not_granted'?'Caption writing was not allowed.':'Could not write the post text. Try again.')}
+catch(e){var c=e&&e.code;toast(c==='rate_limited'?'Too many requests. Wait a minute and try again.':c==='not_granted'?'Caption writing was not allowed.':c==='bad_key'?'Claude did not accept that key. Remove it and add a working one.':c==='no_browser'?'That Claude account does not allow calls from a web page.':'Could not write the post text. Try again.')}
 b.disabled=false;b.textContent='Write my post text'});
 document.addEventListener('click',function(e){var b=e.target.closest('[data-copy],[data-copytext]');if(!b)return;var text=b.dataset.copy?$(b.dataset.copy).value:b.dataset.copytext;
 if(!text){toast('Nothing to copy yet.');return}
