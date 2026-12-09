@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cutting Room</title>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src https://api.anthropic.com https://text.pollinations.ai; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src 'self'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self' https://api.anthropic.com https://text.pollinations.ai https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#1B1630">
 <meta name="mobile-web-app-capable" content="yes">
@@ -108,6 +108,7 @@ textarea{min-height:110px;resize:vertical}
 .clip canvas{width:100%;height:22px;display:block}
 .clip .acts{display:flex;flex-direction:column;gap:4px}
 .ic{width:36px;height:30px;border:1.5px solid var(--line);border-radius:8px;background:var(--card);cursor:pointer;font:500 14px/1 var(--mono)}
+.say{display:flex;flex-direction:column;gap:4px;margin-top:4px}.say .lab{font-size:13px}.say input{padding:8px 10px}
 </style>
 <section class="view" id="v-footage">
 <div class="card">
@@ -116,6 +117,7 @@ textarea{min-height:110px;resize:vertical}
 <label class="btn go big" for="pick">Add from your photos</label>
 <input class="vh" id="pick" type="file" accept="video/*,image/*" multiple>
 <p class="mute">Your phone will ask which photos and videos to share. Everything is edited on this phone. Nothing uploads.</p>
+<p class="mute" id="popHint" hidden>Have a photo of your product? Add it with your clips and type what it is. It pops up on screen when you say it.</p>
 </div>
 <div class="card">
 <div class="row" style="justify-content:space-between"><h3>Clips in this video</h3><span class="tag ex" id="exFoot">Example</span></div>
@@ -143,6 +145,7 @@ textarea{min-height:110px;resize:vertical}
 .p-quiet{background:var(--mute);opacity:.5}.p-photo{background:var(--cap)}
 .c-a{background:var(--ink)}.c-b{background:var(--mute)}.p-cap{background:var(--cap)}.p-gap{background:transparent;border:0!important}
 .p-step{background:var(--ink);width:3px;position:absolute;top:0}
+.trk .p-pop{position:absolute;top:0;height:8px;background:var(--ink);border:1.5px solid var(--card);border-top:0;border-radius:0 0 4px 4px;box-sizing:border-box}
 #head{position:absolute;top:0;bottom:0;width:2px;background:var(--ink);left:0;pointer-events:none}
 .key{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:13px;color:var(--mute)}
 .key i{display:inline-block;width:14px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
@@ -168,6 +171,7 @@ input[type=range]{width:100%;accent-color:var(--tally)}
 <button class="btn go" id="bMake" type="button">Make the video</button>
 <button class="btn" id="bStop" type="button" hidden>Stop</button>
 <button class="btn sm" id="bCover" type="button" hidden>Save this frame as cover</button>
+<button class="btn sm" id="bNoWait" type="button" hidden>Do not wait</button>
 </div>
 <p class="mute" id="recNote">Making the video plays it through once, start to finish. Keep this screen open until it is done.</p>
 </div>
@@ -214,7 +218,7 @@ input[type=range]{width:100%;accent-color:var(--tally)}
 <span class="tn">Edit</span><div class="trk" id="tEdit"><div id="head"></div></div>
 <span class="tn">Words</span><div class="trk" id="tCap"></div>
 </div>
-<div class="key"><span><i class="p-talk"></i>Talking, kept</span><span><i class="p-fast"></i>Sped up</span><span><i class="p-quiet"></i>Quiet, kept</span><span><i class="p-photo"></i>Photo or caption</span></div>
+<div class="key"><span><i class="p-talk"></i>Talking, kept</span><span><i class="p-fast"></i>Sped up</span><span><i class="p-quiet"></i>Quiet, kept</span><span><i class="p-photo"></i>Photo or caption</span><span id="kPop" hidden><i style="background:var(--ink);height:6px;vertical-align:3px"></i>Photo pop-up</span></div>
 <div class="stats">
 <div><span>Pieces</span><b id="sPieces">0</b></div>
 <div><span>Removed</span><b id="sCut">00:00</b></div>
@@ -243,6 +247,9 @@ input[type=range]{width:100%;accent-color:var(--tally)}
 <input id="pause" type="range" min="0.2" max="2" step="0.1" value="0.5"></div>
 <h3>Picture</h3>
 <div class="seg" id="gFit"><button type="button" data-v="fill">Fill the frame</button><button type="button" data-v="fit">Show the whole picture</button></div>
+<div id="popBox" class="field" hidden><span class="lab">Photo pop-ups</span>
+<div class="seg" id="gPop"><button type="button" data-v="right">On the right</button><button type="button" data-v="left">On the left</button></div>
+<p class="mute">Switch sides if the photo covers your face.</p></div>
 <h3>Sharpness</h3>
 <div class="seg" id="gQual"><button type="button" data-v="hi">Best, 1080p</button><button type="button" data-v="std">Smaller file, 720p</button></div>
 <p class="mute">Best makes a bigger file and works the phone harder. If the preview stutters, use the smaller one.</p>
@@ -359,11 +366,156 @@ var today=function(){return iso(new Date())};
 
 /* ---------- state ---------- */
 var PRESET={talk:{quiet:'cut',pause:.5},tutorial:{quiet:'fast',pause:.8},promo:{quiet:'cut',pause:.3},vlog:{quiet:'keep',pause:1.2}};
-var S=Object.assign({style:'talk',quiet:'cut',pause:.5,rate:4,format:'short',len:30,fit:'fill',qual:'hi',capPos:'low',script:{short:'',long:''},notes:'',post:{title:'',tt:'',ig:'',yt:''},bot:'',botApp:'tiktok',botWhen:'auto'},LS.get('cr.settings.v1',{}));
+var S=Object.assign({style:'talk',quiet:'cut',pause:.5,rate:4,format:'short',len:30,fit:'fill',qual:'hi',capPos:'low',script:{short:'',long:''},notes:'',post:{title:'',tt:'',ig:'',yt:''},bot:'',botApp:'tiktok',botWhen:'auto',popSide:'right'},LS.get('cr.settings.v1',{}));
 if(['bot','type','off'].indexOf(S.capMode)<0)S.capMode=S.capOn===0?'off':'type';   /* older saves had capOn 1/0 */
 var clips=[],nextId=1,plan=[],cards=[],steps=[],planDur=0,busy=false,stopFlag=false;
 var saveS=function(){LS.set('cr.settings.v1',S)};
 var PHOTO_SEC=3,MAX_SCAN=140*1024*1024;
+
+/* ---------- product photos that pop up ---------- */
+/* A photo with a name does not get its own shot. It pops up over the video at the moment she says that name. To find the
+moment, the page listens to the clips with a small speech model that runs on this phone (tf/listen.js), so nothing is
+uploaded. If the name is never heard, or listening is not possible here, the photo goes back to a 3-second shot. */
+var HK='cr.listen.v1',POP_SEC=4,POP_MIN=1.6,WIN_SEC=26,hearLS=LS.get(HK,{});
+var LISTEN_ON=/[?&]listen=1(&|$)/.test(location.search);   /* while it is being tried out: only when the address says ?listen=1 */
+var HEAR={can:STANDALONE&&LISTEN_ON&&!!window.Worker&&typeof WebAssembly==='object',on:!!hearLS.ok,stuck:!!hearLS.run,w:null,ready:false,busy:false,pct:0,err:'',skip:false,seq:0,wait:{}};
+var pops=[],popsLive=[],renderLater=false,sayT=null;
+var sleep=function(ms){return new Promise(function(r){setTimeout(r,ms)})};
+window.addEventListener('pagehide',function(){if(hearLS.run&&!HEAR.stuck){delete hearLS.run;LS.set(HK,hearLS)}});   /* a normal goodbye is not a crash */
+
+/* matching a typed name to heard words: exact, plural, one typo, or sounds alike */
+var STOPW={a:1,an:1,the:1,my:1,our:1,your:1,this:1,that:1,these:1,those:1,of:1,for:1,and:1,with:1,to:1,in:1,on:1,is:1,it:1,some:1,new:1,no:1,number:1};
+var NUMW={'0':'zero','1':'one','2':'two','3':'three','4':'four','5':'five','6':'six','7':'seven','8':'eight','9':'nine','10':'ten','11':'eleven','12':'twelve'};
+function nrm(t){return String(t||'').toLowerCase().replace(/['’]/g,'').replace(/[^a-z0-9]+/g,' ').trim()}
+function wtoks(t){return nrm(t).split(' ').filter(Boolean).map(function(w){return NUMW[w]||w})}   /* "3" and "three" are the same word */
+function toks(t){var a=wtoks(t),b=a.filter(function(w){return!STOPW[w]});return b.length?b:a}
+function lev(a,b,max){if(Math.abs(a.length-b.length)>max)return max+1;var p=[],i,j;for(j=0;j<=b.length;j++)p[j]=j;
+for(i=1;i<=a.length;i++){var prev=p[0],best=i;p[0]=i;for(j=1;j<=b.length;j++){var t=p[j];p[j]=Math.min(p[j]+1,p[j-1]+1,prev+(a.charAt(i-1)===b.charAt(j-1)?0:1));prev=t;if(p[j]<best)best=p[j]}if(best>max)return max+1}
+return p[b.length]}
+function skey(w){return w.replace(/ph/g,'f').replace(/gh/g,'').replace(/ck/g,'k').replace(/c(?=[eiy])/g,'s').replace(/[cq]/g,'k').replace(/x/g,'ks').replace(/z/g,'s').replace(/(.)\1+/g,'$1').replace(/(?!^)[aeiouyhw]/g,'')}
+function sim(a,b){if(a===b)return 1;if(a===b+'s'||b===a+'s'||a===b+'es'||b===a+'es')return .95;var m=Math.min(a.length,b.length);
+if(m>=5&&lev(a,b,1)<=1)return .85;if(m>=8&&lev(a,b,2)<=2)return .8;
+if(m>=4){var ka=skey(a),va=(a.match(/[aeiouy]+/g)||[]).length,vb=(b.match(/[aeiouy]+/g)||[]).length;                /* sounds alike: same consonants, same beat */
+if(ka.length>=3&&ka===skey(b)&&Math.abs(va-vb)<=(ka.length>=4?1:0))return .75}return 0}
+function mentions(label,words){var L=toks(label),out=[],n=words.length;if(!L.length||!n)return out;var need=L.length===1?.7:.6,J=L.join('');
+for(var i=0;i<n;i++){
+if(L.length>1&&sim(J,words[i].w)>=.85){out.push({t:words[i].s,said:words[i].w});continue}      /* two words heard as one */
+var used={},sum=0,first=-1,last=-1,end=Math.min(n,i+L.length+2);
+for(var k=0;k<L.length;k++){var best=0,bj=-1,two=false;
+for(var j=i;j<end;j++){if(used[j]||words[j].s-words[i].s>4.5)continue;var sc=sim(L[k],words[j].w),t2=false;
+if(sc<.75&&j+1<end&&!used[j+1]){var s2=sim(L[k],words[j].w+words[j+1].w)*.98;if(s2>sc){sc=s2;t2=true}}   /* one name heard as two words */
+if(sc>best){best=sc;bj=j;two=t2}}
+if(bj>=0){used[bj]=1;if(two)used[bj+1]=1;sum+=best;if(first<0||bj<first)first=bj;if(bj+(two?1:0)>last)last=bj+(two?1:0)}}
+if(first!==i||sum/L.length<need)continue;                                                          /* each mention counts once, from its first word */
+out.push({t:words[i].s,said:words.slice(first,last+1).map(function(w){return w.w}).join(' ')});i=last}
+return out}
+
+/* what there is to listen to: each clip's talking, in stretches short enough for the speech model */
+function hearable(c){return c.kind==='video'&&c.an==='ok'&&!!c.speech&&c.speech.length>0}
+function winsOf(c){if(c.wins)return c.wins;var ws=[],cur=null;
+c.speech.forEach(function(r){var s=Math.max(0,r.s-.15),e=Math.min(c.dur,r.e+.25);
+while(e-s>WIN_SEC){ws.push({s:s,e:s+WIN_SEC});s+=WIN_SEC-1.5;cur=null}                           /* one long stretch of talking: overlapping slices */
+if(cur&&e-cur.s<=WIN_SEC)cur.e=e;else{cur={s:s,e:e};ws.push(cur)}});
+c.wins=ws;c.wi=0;c.words=[];return ws}
+function hearCount(){var d=0,n=0;clips.forEach(function(c){if(!hearable(c))return;winsOf(c);n+=c.wins.length;d+=Math.min(c.wi,c.wins.length)});return[d,n]}
+function heardAll(){var h=hearCount();return h[0]>=h[1]}
+function namedPhotos(){return clips.filter(function(c){return c.kind==='image'&&c.an==='photo'&&toks(c.say).length>0})}
+function needMore(){return HEAR.can&&!heardAll()&&namedPhotos().some(function(p){return!p.ps||p.ps.k!=='pop'})}
+function hearPending(){return HEAR.busy&&!HEAR.skip&&needMore()}
+
+/* which photo goes with which spoken moment */
+function findSpots(){var by={},order=[];
+namedPhotos().forEach(function(p){var k=toks(p.say).join(' ');if(!by[k]){by[k]={label:p.say,photos:[],ms:[]};order.push(by[k])}by[k].photos.push(p)});
+order.forEach(function(g){clips.forEach(function(c){if(!hearable(c)||!c.words||!c.words.length)return;mentions(g.label,c.words).forEach(function(m){g.ms.push({c:c,t:m.t,said:m.said})})})});
+return order}
+function outAt(P,m){for(var i=0;i<P.length;i++){var p=P[i];if(p.c===m.c&&p.type!=='photo'&&p.type!=='fast'&&m.t>=p.s-.05&&m.t<p.e-.2)return p.o+Math.max(0,m.t-p.s)/p.rate}return-1}
+function placePops(P,want){var off=0;P.forEach(function(p){p.o=off;off+=p.out});var total=off,Z=[],lost=[];
+want.forEach(function(w){w.g.us=null});
+want.forEach(function(w){var g=w.g;if(!g.us){g.us=g.ms.map(function(m){return{m:m,T:outAt(P,m)}}).filter(function(u){return u.T>=0}).sort(function(a,b){return a.T-b.T});g.n=0;g.last=null}
+var u=g.us[g.n],a;
+if(u){a=Math.max(0,u.T-.25);g.n++}else if(g.last)a=g.last.b+.2;else{w.why='cut';lost.push(w);return}     /* more photos than mentions: one after the other */
+var z={p:w.p,w:w,a:a,b:a+POP_SEC,said:(u||g.us[g.us.length-1]).m.said};g.last=z;Z.push(z)});
+Z.sort(function(a,b){return a.a-b.a});
+for(var i=1;i<Z.length;i++){var pr=Z[i-1],z=Z[i];if(z.a>=pr.b+.15)continue;                              /* two at once: the earlier photo leaves when the next arrives, */
+if(z.a-pr.a>=POP_MIN+.15)pr.b=z.a-.15;else{pr.b=pr.a+POP_MIN;z.a=pr.b+.15}z.b=z.a+POP_SEC}                /* and each gets at least POP_MIN seconds */
+Z.forEach(function(z){z.b=Math.min(z.b,total)});
+Z=Z.filter(function(z){if(z.b-z.a>=1.2)return true;z.w.why='room';lost.push(z.w);return false});
+return{pops:Z,lost:lost}}
+/* the plan, and the pop-ups that fit it: a photo whose moment was cut from the video goes back to its own shot */
+function layout(){var groups=(HEAR.can&&!HEAR.skip)?findSpots():[],want=[],P,r={pops:[],lost:[]},n=0,why={};
+groups.forEach(function(g){if(g.ms.length)g.photos.forEach(function(p){want.push({p:p,g:g})})});
+for(;;){var skip={},pts=[],seen=[];want.forEach(function(w){skip[w.p.id]=1;if(seen.indexOf(w.g)<0){seen.push(w.g);w.g.ms.slice(0,w.g.photos.length).forEach(function(m){pts.push(m)})}});
+P=buildPlan(skip,pts);if(!want.length)break;r=placePops(P,want);if(!r.lost.length||++n>20)break;
+r.lost.forEach(function(w){why[w.p.id]=w.why});want=want.filter(function(w){return r.lost.indexOf(w)<0})}
+if(!want.length)r={pops:[],lost:[]};
+var done=heardAll(),any=clips.some(hearable);
+clips.forEach(function(c){if(c.kind!=='image')return;if(!toks(c.say).length){c.ps=null;return}
+var z=r.pops.filter(function(z){return z.p===c})[0],g=groups.filter(function(g){return g.photos.indexOf(c)>=0})[0];
+c.ps=z?{k:'pop',a:z.a,said:z.said}:HEAR.skip?{k:'skip'}:(g&&g.ms.length)?{k:why[c.id]||'cut'}:(done&&any)?{k:'none'}:{k:'wait'}});
+return{plan:P,pops:r.pops}}
+
+/* the listening itself */
+function hearWorker(){if(HEAR.w)return HEAR.w;var w=new Worker(new URL('tf/listen.js',location.href),{type:'module'});
+w.onmessage=function(ev){var m=ev.data||{},q;
+if(m.type==='load'){HEAR.pct=m.pct;paintHear()}
+else if(m.type==='ready'){HEAR.ready=true;paintHear()}
+else if(m.type==='done'||m.type==='error'){q=HEAR.wait[m.id];delete HEAR.wait[m.id];if(q){clearTimeout(q.to);if(m.type==='done')q.res(m);else q.rej({stage:m.stage||'run',message:m.message})}}};
+w.onerror=function(ev){var all=HEAR.wait;HEAR.wait={};if(HEAR.w===w){HEAR.w=null;HEAR.ready=false}try{w.terminate()}catch(e){}
+Object.keys(all).forEach(function(k){clearTimeout(all[k].to);all[k].rej({stage:'load',message:String((ev&&ev.message)||'worker')})})};
+HEAR.w=w;return w}
+function hearAsk(audio,at){return new Promise(function(res,rej){var id=++HEAR.seq,w=hearWorker();
+HEAR.wait[id]={res:res,rej:rej,to:setTimeout(function(){delete HEAR.wait[id];rej({stage:HEAR.ready?'run':'load',message:'timeout'})},HEAR.ready?180000:900000)};
+w.postMessage({type:'run',id:id,at:at,audio:audio},[audio.buffer])})}
+async function pcm16(c){var buf=await c.file.arrayBuffer(),OC=window.OfflineAudioContext||window.webkitOfflineAudioContext,oc;
+try{oc=new OC(1,2,16000)}catch(e){oc=new OC(1,2,22050)}
+var ab=await new Promise(function(res,rej){var q=oc.decodeAudioData(buf,res,rej);if(q&&q.catch)q.catch(rej)});buf=null;
+var d=ab.getChannelData(0),sr=ab.sampleRate;if(sr===16000)return d;
+var r=sr/16000,n=Math.floor(d.length/r),o=new Float32Array(n);                                       /* bring it to 16000 a second: average each step */
+for(var i=0;i<n;i++){var a=Math.floor(i*r),b=Math.min(d.length,Math.max(a+1,Math.floor((i+1)*r))),t=0;for(var j=a;j<b;j++)t+=d[j];o[i]=t/(b-a)}
+return o}
+function addWords(c,w,ws){var L=[],len=w.e-w.s,seen={},nd=0;
+ws.forEach(function(x){var raw=String((x&&x.w)||'').trim();if(raw)L.push({raw:raw,s:x.s,e:x.e})});
+L.forEach(function(x){if(typeof x.s==='number'&&!seen[x.s]){seen[x.s]=1;nd++}});
+var flat=L.length>=4&&nd<=L.length/4;                                                                /* every word at the same time: no real timing came back */
+L.forEach(function(x,i){var s=(flat||typeof x.s!=='number'||x.s<0||x.s>len+1)?(i+.5)/L.length*len:x.s,e=(flat||typeof x.e!=='number'||x.e<s)?s+.3:x.e;
+wtoks(x.raw).forEach(function(t){c.words.push({w:t,s:w.s+Math.min(s,len),e:w.s+Math.min(e,len+.5)})})});
+c.words.sort(function(a,b){return a.s-b.s})}
+function hearKick(){if(!HEAR.can||!HEAR.on||HEAR.stuck||HEAR.err||HEAR.busy||HEAR.skip||!needMore())return;hearLoop()}
+async function hearLoop(){HEAR.busy=true;hearLS.run=Date.now();LS.set(HK,hearLS);var cur=null,pcm=null,fails=0;
+try{for(;;){
+if(HEAR.skip||!needMore())break;
+var c=null;for(var i=0;i<clips.length;i++){if(hearable(clips[i])&&(winsOf(clips[i]),clips[i].wi<clips[i].wins.length)){c=clips[i];break}}
+if(!c)break;
+if(busy){await sleep(400);continue}                                                              /* never listen while the video is being made */
+if(cur!==c){pcm=null;paintHear();try{pcm=await pcm16(c);cur=c}catch(e){c.wi=c.wins.length;cur=null}continue}
+var w=c.wins[c.wi],a=pcm.slice(Math.max(0,Math.floor(w.s*16000)),Math.min(pcm.length,Math.ceil(w.e*16000))),res={words:[]};
+if(a.length>1600){try{res=await hearAsk(a,w.s)}catch(e){if(e.stage==='load'||++fails>1)throw e}}
+while(busy)await sleep(300);
+if(clips.indexOf(c)<0){cur=null;continue}
+addWords(c,w,res.words||[]);c.wi++;refresh()}
+}catch(e){HEAR.err=(e&&e.stage)||'run';if(HEAR.w&&HEAR.err==='load'){try{HEAR.w.terminate()}catch(x){}HEAR.w=null;HEAR.ready=false}}
+HEAR.busy=false;delete hearLS.run;LS.set(HK,hearLS);refresh()}
+
+/* what she reads under a named photo */
+function popNote(c){if(!toks(c.say).length)return'Leave it empty and the photo gets its own '+PHOTO_SEC+'-second shot.';
+var ps=c.ps||{k:'wait'},q='“'+String(c.say).trim()+'”',own=' The photo gets its own '+PHOTO_SEC+'-second shot.';
+if(ps.k==='pop')return'Pops up at '+tc(ps.a)+', when you say “'+ps.said+'”.';
+if(ps.k==='skip')return'Not listened for.'+own;
+if(ps.k==='cut')return'You say '+q+' in a part that is not in this cut.'+own;
+if(ps.k==='room')return'There is no room left in this video for it.'+own;
+if(ps.k==='none')return'Did not hear '+q+' in your clips.'+own+' Type the words the way you say them out loud.';
+if(!clips.some(hearable))return clips.some(function(v){return v.kind==='video'&&(v.an==='wait'||v.an==='scan')})?'Reading your clips…':'Add a video where you say '+q+'.';
+if(HEAR.err)return'Listening did not work on this phone.'+own;
+if(HEAR.stuck)return'Listening did not finish last time, so it is paused.'+own;
+if(!HEAR.on)return'To find where you say '+q+', this phone needs a listening tool: a one-time download of about 45 MB, so Wi-Fi is best. Your video stays on this phone.';
+if(!HEAR.busy)return'Waiting to listen…';
+if(!HEAR.ready)return'Getting the listening tool…'+(HEAR.pct?' '+HEAR.pct+'%':'');
+var h=hearCount();return'Listening for '+q+'… part '+Math.min(h[0]+1,h[1])+' of '+h[1]+'.'}
+function hearBtn(c){if(!toks(c.say).length||HEAR.busy||!clips.some(hearable)||!c.ps)return'';
+if(c.ps.k==='skip')return'retry';if(c.ps.k!=='wait')return'';return(HEAR.stuck||HEAR.err)?'retry':HEAR.on?'':'get'}
+function paintRows(){document.querySelectorAll('#clipList [data-ps]').forEach(function(el){var c=clips.find(function(c){return c.id==el.dataset.ps});if(!c)return;el.textContent=popNote(c);
+var b=el.parentNode.querySelector('[data-hear]'),k=hearBtn(c);if(b){b.hidden=!k;if(k){b.dataset.hear=k;b.textContent=k==='retry'?'Try listening again':'Get the listening tool'}}})}
+function paintHear(){paintRows();if(!busy)idle()}
 
 /* ---------- views ---------- */
 var VIEWS=['footage','edit','captions','calendar'];
@@ -422,28 +574,42 @@ refresh()});
 function clipNote(c){var q=0;if(c.an==='ok'){var t=c.speech.reduce(function(a,r){return a+r.e-r.s},0);q=Math.max(0,c.dur-t)}
 return{wait:'Reading…',scan:'Listening for pauses…',ok:c.speech.length+' talking part'+(c.speech.length===1?'':'s')+', '+tc(q)+' quiet',
 quiet:'No talking found. Used as background footage.',big:'Too large to scan for pauses on a phone. Kept whole.',unk:'Could not read the sound. Kept whole.',
-photo:'Photo, shows for '+PHOTO_SEC+' seconds',bad:'This file would not open. Remove it and try another.'}[c.an]||''}
+photo:(c.ps&&c.ps.k==='pop')?'Photo, pops up over your video':'Photo, shows for '+PHOTO_SEC+' seconds',bad:'This file would not open. Remove it and try another.'}[c.an]||''}
 function resNote(c){if(!c.w||!c.h||c.an==='bad')return'';var t=c.w+'×'+c.h;
 return Math.min(c.w,c.h)>=1000?t:t+'. If the original is sharper, pick it again: in the photo picker, open Options and set Format to Current.'}
 function drawWave(cv,c){var x=cv.getContext('2d'),w=cv.width=cv.clientWidth*2||360,h=cv.height=44;x.clearRect(0,0,w,h);
 if(!c.wave)return;var n=c.wave.length,pk=Math.max(c.peak||.01,.01),bw=w/n,ty=cssv('--tally'),ln=cssv('--mute');
 for(var i=0;i<n;i++){var v=Math.min(1,c.wave[i]/pk),bh=Math.max(2,v*h);x.fillStyle=c.wave[i]>(c.thr||1)?ty:ln;x.globalAlpha=c.wave[i]>(c.thr||1)?1:.45;x.fillRect(i*bw,(h-bh)/2,Math.max(1,bw-1.5),bh)}}
 var EX_CLIPS=[{name:'Example: talking to camera',note:'6 talking parts, 00:19 quiet',d:'01:12'},{name:'Example: close-up of hands',note:'No talking found. Used as background footage.',d:'00:24'}];
+function sayBox(c){if(!HEAR.can||c.kind!=='image'||c.an!=='photo')return'';var k=hearBtn(c);
+return'<label class="say"><span class="lab">Pop it up when I say</span><input type="text" data-say="'+c.id+'" value="'+esc(c.say||'')+'" placeholder="what it is, like hand cream" maxlength="40" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done"></label>'+
+'<span class="mute" data-ps="'+c.id+'">'+esc(popNote(c))+'</span><button class="btn sm" type="button" style="align-self:flex-start" data-hear="'+(k||'get')+'"'+(k?'':' hidden')+'>'+(k==='retry'?'Try listening again':'Get the listening tool')+'</button>'}
 function renderClips(){var L=$('clipList');$('exFoot').hidden=clips.length>0;
+var ae=document.activeElement;   /* never rebuild the row she is typing in: the phone would put its keyboard away */
+if(ae&&ae.dataset&&ae.dataset.say&&L.contains(ae)&&clips.some(function(c){return c.id==ae.dataset.say})){renderLater=true;paintRows();return}
+renderLater=false;
 if(!clips.length){L.innerHTML=EX_CLIPS.map(function(c,i){return'<div class="clip" style="opacity:.6"><div class="thumb"><b>'+c.d+'</b></div><div class="meta"><span class="nm">'+c.name+'</span><span class="mute">'+c.note+'</span></div><span></span></div>'}).join('');return}
 L.innerHTML=clips.map(function(c,i){return'<div class="clip"><div class="thumb"'+(c.thumb?' style="background-image:url('+c.thumb+')"':'')+'><b>'+(c.kind==='image'?'PHOTO':tc(c.dur))+'</b></div>'+
-'<div class="meta"><span class="nm">'+(i+1)+'. '+esc(c.name)+'</span>'+(c.wave?'<canvas data-w="'+c.id+'"></canvas>':'')+'<span class="mute">'+esc(clipNote(c))+'</span>'+(resNote(c)?'<span class="mute">'+esc(resNote(c))+'</span>':'')+'</div>'+
+'<div class="meta"><span class="nm">'+(i+1)+'. '+esc(c.name)+'</span>'+(c.wave?'<canvas data-w="'+c.id+'"></canvas>':'')+'<span class="mute">'+esc(clipNote(c))+'</span>'+(resNote(c)?'<span class="mute">'+esc(resNote(c))+'</span>':'')+sayBox(c)+'</div>'+
 '<div class="acts"><button class="ic" type="button" data-up="'+c.id+'" aria-label="Move clip '+(i+1)+' earlier"'+(i?'':' disabled')+'>&#8593;</button>'+
 '<button class="ic" type="button" data-dn="'+c.id+'" aria-label="Move clip '+(i+1)+' later"'+(i<clips.length-1?'':' disabled')+'>&#8595;</button>'+
 '<button class="ic" type="button" data-rm="'+c.id+'" aria-label="Remove clip '+(i+1)+'">&#10005;</button></div></div>'}).join('');
 L.querySelectorAll('canvas[data-w]').forEach(function(cv){var c=clips.find(function(c){return c.id==cv.dataset.w});if(c)drawWave(cv,c)})}
 $('clipList').addEventListener('click',function(e){var b=e.target.closest('button');if(!b||busy)return;var id=+(b.dataset.up||b.dataset.dn||b.dataset.rm),i=clips.findIndex(function(c){return c.id===id});if(i<0)return;
 if(b.dataset.rm){URL.revokeObjectURL(clips[i].url);clips.splice(i,1)}else{var j=b.dataset.up?i-1:i+1;if(j<0||j>=clips.length)return;var t=clips[i];clips[i]=clips[j];clips[j]=t}refresh()});
+$('clipList').addEventListener('input',function(e){var el=e.target;if(!el.dataset||!el.dataset.say)return;var c=clips.find(function(c){return c.id==el.dataset.say});if(!c)return;
+c.say=el.value;HEAR.skip=false;clearTimeout(sayT);sayT=setTimeout(refresh,450)});
+$('clipList').addEventListener('keydown',function(e){if(e.key==='Enter'&&e.target.dataset&&e.target.dataset.say)e.target.blur()});
+$('clipList').addEventListener('focusout',function(e){if(e.target.dataset&&e.target.dataset.say)setTimeout(function(){if(renderLater)renderClips()},0)});
+$('clipList').addEventListener('click',function(e){var b=e.target.closest('[data-hear]');if(!b)return;
+if(b.dataset.hear==='get'){HEAR.on=true;hearLS.ok=1}else{HEAR.stuck=false;HEAR.err='';HEAR.skip=false;delete hearLS.run}
+LS.set(HK,hearLS);refresh()});
+$('bNoWait').addEventListener('click',function(){HEAR.skip=true;refresh()});
 
 /* ---------- edit plan ---------- */
-function buildPlan(){var P=[];
+function buildPlan(skip,pts){var P=[];skip=skip||{};pts=pts||[];   /* skip: photos that pop up instead; pts: spoken moments worth keeping */
 clips.forEach(function(c,ci){if(c.an==='bad'||c.an==='wait'||c.an==='scan')return;
-if(c.kind==='image'){P.push({c:c,ci:ci,s:0,e:PHOTO_SEC,rate:1,type:'photo'});return}
+if(c.kind==='image'){if(!skip[c.id])P.push({c:c,ci:ci,s:0,e:PHOTO_SEC,rate:1,type:'photo'});return}
 if(c.an==='big'||c.an==='unk'){P.push({c:c,ci:ci,s:0,e:c.dur,rate:1,type:'whole',lv:.5});return}
 if(c.an==='quiet'){if(S.quiet==='keep')P.push({c:c,ci:ci,s:0,e:c.dur,rate:1,type:'quiet'});else P.push({c:c,ci:ci,s:0,e:Math.min(c.dur,8*S.rate),rate:S.rate,mute:true,type:'fast'});return}
 var talk=[];c.speech.forEach(function(r){var l=talk[talk.length-1];if(l&&r.s-l.e<S.pause){l.lv=(l.lv*(l.e-l.s)+r.lv*(r.e-r.s))/(r.e-l.s);l.e=r.e}else talk.push({s:r.s,e:r.e,lv:r.lv})});
@@ -452,7 +618,8 @@ talk.forEach(function(t){gap(pos,t.s);P.push({c:c,ci:ci,s:t.s,e:t.e,rate:1,type:
 P.forEach(function(p,i){p.i=i;p.out=(p.e-p.s)/p.rate});
 if(S.format==='short'){var tot=P.reduce(function(a,p){return a+p.out},0);
 if(tot>S.len){var main=P.filter(function(p){return p.type==='talk'||p.type==='whole'});if(!main.length)main=P.slice();
-var pick=[],left=S.len,first=main[0],rest=main.slice(1).sort(function(a,b){return(b.lv||0)-(a.lv||0)});
+var hot=function(p){for(var k=0;k<pts.length;k++)if(pts[k].c===p.c&&pts[k].t>=p.s&&pts[k].t<p.e)return 1;return 0};
+var pick=[],left=S.len,first=main[0],rest=main.slice(1).sort(function(a,b){return(hot(b)-hot(a))||((b.lv||0)-(a.lv||0))});
 [first].concat(rest).forEach(function(p){if(left<1.5)return;if(p.out>left){p=Object.assign({},p,{e:p.s+left*p.rate,out:left})}pick.push(p);left-=p.out});
 P=pick.sort(function(a,b){return a.i-b.i})}}
 return P}
@@ -468,18 +635,20 @@ return{cards:cs,steps:ss,dur:t}}
 var EX_PLAN=[['talk',5,0],['fast',1.5,0],['talk',7,0],['talk',4,0],['fast',2,1],['talk',6,0],['photo',3,2],['talk',5,0]];
 function renderTimeline(){var ex=!plan.length;$('exTl').hidden=!ex;var P=ex?EX_PLAN.map(function(x){return{type:x[0],out:x[1],ci:x[2]}}):plan,D=P.reduce(function(a,p){return a+p.out},0)||1;
 $('tClip').innerHTML=P.map(function(p){return'<span class="'+(p.ci%2?'c-b':'c-a')+'" style="width:'+(p.out/D*100)+'%" title="Clip '+(p.ci+1)+'"></span>'}).join('');
-$('tEdit').innerHTML='<div id="head"></div>'+P.map(function(p){return'<span class="p-'+p.type+'" style="width:'+(p.out/D*100)+'%"></span>'}).join('');
+$('tEdit').innerHTML='<div id="head"></div>'+P.map(function(p){return'<span class="p-'+p.type+'" style="width:'+(p.out/D*100)+'%"></span>'}).join('')+
+(ex?'':pops.map(function(z){return'<span class="p-pop" style="left:'+(z.a/D*100)+'%;width:'+((z.b-z.a)/D*100)+'%" title="Photo pop-up"></span>'}).join(''));
 var C=ex?[{a:0,b:5},{a:6.5,b:13},{a:13.5,b:17},{a:19.5,b:25}]:(S.capMode==='type'?cards:[]),h='',pos=0;
 C.forEach(function(c){if(c.a>pos)h+='<span class="p-gap" style="width:'+((c.a-pos)/D*100)+'%"></span>';h+='<span class="p-cap" style="width:'+(Math.max(0,c.b-Math.max(c.a,pos))/D*100)+'%"></span>';pos=Math.max(pos,c.b)});
 if(!ex&&S.capMode==='type')steps.forEach(function(s){h+='<span class="p-step" style="left:'+(s.t/D*100)+'%"></span>'});
 $('tCap').innerHTML=h}
-function refresh(){plan=buildPlan();var r=buildCards(plan,S.script[S.format]);cards=r.cards;steps=r.steps;planDur=r.dur;
+function refresh(){var lay=layout();plan=lay.plan;pops=lay.pops;var r=buildCards(plan,S.script[S.format]);cards=r.cards;steps=r.steps;planDur=r.dur;
+$('popBox').hidden=$('kPop').hidden=!(HEAR.can&&namedPhotos().length);$('popHint').hidden=!HEAR.can;
 var raw=clips.reduce(function(a,c){return a+(c.dur||0)},0);
 $('rClips').textContent=clips.length;$('rRaw').textContent=tc(raw);$('rCut').textContent=tc(planDur);
 $('sPieces').textContent=plan.length;$('sLen').textContent=tc(planDur);
 var kept=plan.reduce(function(a,p){return a+(p.e-p.s)},0);$('sCut').textContent=tc(Math.max(0,raw-kept));
 $('capCount').textContent=cards.length+' caption card'+(cards.length===1?'':'s');$('stepCount').textContent=steps.length+' step title'+(steps.length===1?'':'s');
-renderClips();renderTimeline();if(!busy)idle();paintBot()}
+renderClips();renderTimeline();if(!busy)idle();paintBot();hearKick()}
 
 /* ---------- controls ---------- */
 function group(id,key,num,after){var g=$(id);function paint(){g.querySelectorAll('button').forEach(function(b){b.setAttribute('aria-pressed',String(String(S[key])===b.dataset.v))})}
@@ -489,7 +658,7 @@ $('typeBox').hidden=$('capCounts').hidden=S.capMode!=='type';$('botCapBox').hidd
 $('pause').value=S.pause;$('pauseV').textContent=(+S.pause).toFixed(1);$('capFor').textContent=S.format==='short'?'Short':'Long video';$('script').value=S.script[S.format]||''}
 group('gStyle','style',0,function(){var p=PRESET[S.style];S.quiet=p.quiet;S.pause=p.pause});
 group('gFormat','format',0,function(){S.fit=S.format==='short'?'fill':'fit'});
-group('gLen','len',1);group('gQuiet','quiet');group('gRate','rate',1);group('gFit','fit');group('gQual','qual');group('gCap','capMode');group('gPos','capPos');
+group('gLen','len',1);group('gQuiet','quiet');group('gRate','rate',1);group('gFit','fit');group('gQual','qual');group('gCap','capMode');group('gPos','capPos');group('gPop','popSide');
 $('pause').addEventListener('input',function(e){S.pause=+e.target.value;$('pauseV').textContent=S.pause.toFixed(1);saveS();refresh()});
 $('script').addEventListener('input',function(e){S.script[S.format]=e.target.value;saveS();refresh()});
 $('notes').value=S.notes||'';$('notes').addEventListener('input',function(e){S.notes=e.target.value;saveS();paintBot()});
@@ -505,7 +674,16 @@ function paint(src,sw,sh,z){ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQua
 try{if(S.fit==='fill'||Math.abs(sw/sh-W/H)<.03){r=place(sw,sh,'cover',z);ctx.drawImage(src,r[0],r[1],r[2],r[3])}
 else{ctx.globalAlpha=.3;r=place(sw,sh,'cover',1.15);ctx.drawImage(src,r[0],r[1],r[2],r[3]);ctx.globalAlpha=1;r=place(sw,sh,'contain',z);ctx.drawImage(src,r[0],r[1],r[2],r[3])}}catch(e){ctx.globalAlpha=1}}
 function wrap(text,max){var out=[],cur='';text.split(/\s+/).forEach(function(w){var t=cur?cur+' '+w:w;if(ctx.measureText(t).width>max&&cur){out.push(cur);cur=w}else cur=t});if(cur)out.push(cur);return out}
-function overlay(t){if(S.capMode!=='type')return;
+function rr(x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath()}
+function popImg(c,w,h){var k=Math.round(w)+'x'+Math.round(h);   /* a copy at the size it is drawn: a full phone photo is too slow to scale 30 times a second */
+if(c._pk!==k){var cc=document.createElement('canvas');cc.width=Math.max(1,Math.round(w));cc.height=Math.max(1,Math.round(h));var x=cc.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(c.img,0,0,cc.width,cc.height);c._pc=cc;c._pk=k}return c._pc}
+function drawPops(t){var Z=busy?popsLive:pops;for(var i=0;i<Z.length;i++){var z=Z[i],c=z.p;if(t<z.a||t>=z.b||!c.img||!c.w||!c.h)continue;
+var m=Math.min(W,H),tall=H>=W,s=Math.min((tall?W*.42:W*.25)/c.w,(tall?H*.25:H*.44)/c.h),w=c.w*s,h=c.h*s,pad=m*.012,bw=w+pad*2,bh=h+pad*2,
+k=Math.max(0,Math.min(1,(t-z.a)/.28,(z.b-t)/.28)),e=k*k*(3-2*k),x=S.popSide==='left'?W*.05:W*.95-bw,y=H*(tall?.135:.09);
+ctx.save();try{ctx.globalAlpha=e;ctx.translate(x+bw/2,y+bh/2);ctx.scale(.9+.1*e,.9+.1*e);ctx.translate(-bw/2,-bh/2);
+ctx.shadowColor='rgba(0,0,0,.45)';ctx.shadowBlur=m*.03;ctx.shadowOffsetY=m*.008;ctx.fillStyle='#fff';rr(0,0,bw,bh,m*.03);ctx.fill();
+ctx.shadowColor='transparent';ctx.shadowBlur=0;ctx.shadowOffsetY=0;rr(pad,pad,w,h,m*.022);ctx.clip();ctx.drawImage(popImg(c,w,h),pad,pad,w,h)}catch(er){}ctx.restore()}}
+function overlay(t){drawPops(t);if(S.capMode!=='type')return;
 var c=null;for(var i=0;i<cards.length;i++)if(t>=cards[i].a&&t<cards[i].b){c=cards[i];break}
 if(c){var fs=Math.round(Math.min(W,H)*.066);ctx.font='700 '+fs+'px "Instrument Sans",system-ui,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round';
 var lines=wrap(c.text,W*.84),y=H*(S.capPos==='mid'?.5:.76)-(lines.length-1)*fs*.6;
@@ -520,8 +698,10 @@ ctx.fillText(plan.length?'READY TO CUT':'ADD FOOTAGE',W/2,H/2-Math.min(W,H)*.04)
 ctx.font='500 '+Math.round(Math.min(W,H)*.04)+'px "DM Mono",monospace';ctx.globalAlpha=.7;
 ctx.fillText(plan.length?plan.length+' pieces  '+tc(planDur):'then press preview',W/2,H/2+Math.min(W,H)*.07);ctx.globalAlpha=1;
 var mb=Math.max(1,Math.round((vbps(planDur)+192e3)*planDur/8/1048576)),p=Math.min(W,H);
-$('status').textContent=plan.length?'Ready: '+plan.length+' pieces, '+tc(planDur)+' long, about '+mb+' MB at '+p+'p.'+(S.qual!=='std'&&p<1080?' Your clips are smaller than 1080p, so this is as sharp as they get.':'')+' Press Preview to watch it cut.':(clips.length?'Still reading your clips…':'Add footage, then press Preview.');
-$('bPrev').disabled=$('bMake').disabled=!plan.length}
+var hw=hearPending(),hc=hearCount(),stuckPhoto=!HEAR.busy&&namedPhotos().some(function(c){return hearBtn(c)});
+$('status').textContent=hw?(HEAR.ready?'Listening to your clips so your photo pops up at the right moment: part '+Math.min(hc[0]+1,hc[1])+' of '+hc[1]+'.':'Getting the listening tool…'+(HEAR.pct?' '+HEAR.pct+'%.':''))+' Wait for it, or press Do not wait and the photo gets its own shot.'
+:plan.length?'Ready: '+plan.length+' pieces, '+tc(planDur)+' long, about '+mb+' MB at '+p+'p.'+(S.qual!=='std'&&p<1080?' Your clips are smaller than 1080p, so this is as sharp as they get.':'')+(pops.length?' '+pops.length+' photo pop-up'+(pops.length===1?'':'s')+'.':'')+(stuckPhoto?' A named photo is not popping up yet: see it under Footage.':'')+' Press Preview to watch it cut.':(clips.length?'Still reading your clips…':'Add footage, then press Preview.');
+$('bPrev').disabled=$('bMake').disabled=!plan.length||hw;$('bNoWait').hidden=!hw}
 function seek(v,t){return new Promise(function(res){if(Math.abs(v.currentTime-t)<.03&&v.readyState>=2)return res();
 var to=setTimeout(done,4000);function done(){clearTimeout(to);v.removeEventListener('seeked',done);res()}v.addEventListener('seeked',done);try{v.currentTime=t}catch(e){done()}})}
 function pickMime(){if(!window.MediaRecorder||!cv.captureStream)return null;var m=['video/mp4;codecs=avc1.64002A,mp4a.40.2','video/mp4;codecs=avc1.4D402A,mp4a.40.2','video/mp4;codecs=avc1.42E02A,mp4a.40.2','video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];   /* H.264 first: every app takes it */
@@ -530,7 +710,7 @@ var outBlob=null,outExt='mp4',outUrl=null;
 async function run(record){
 if(busy||!plan.length)return;var mime=record?pickMime():null;
 if(record&&!mime){toast('This browser cannot record video. Open this page in Safari or Chrome.');return}
-busy=true;stopFlag=false;var P=plan.slice(),total=planDur,rec=null,chunks=[],outT=0,lock=null,drawN=0,drawMs=0;
+busy=true;stopFlag=false;popsLive=pops.slice();$('bNoWait').hidden=true;var P=plan.slice(),total=planDur,rec=null,chunks=[],outT=0,lock=null,drawN=0,drawMs=0;
 var d=dims();W=d[0];H=d[1];cv.width=W;cv.height=H;
 $('bPrev').hidden=$('bMake').hidden=true;$('bStop').hidden=false;$('bCover').hidden=true;$('result').hidden=true;$('botCard').hidden=true;
 $('tally').classList.add('live');$('tallyT').textContent=record?'REC':'LIVE EDIT';$('status').textContent='Getting ready…';
